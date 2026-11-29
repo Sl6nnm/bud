@@ -56,5 +56,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.exifinterface)
     implementation(libs.okhttp)
+    implementation(libs.libphonenumber)
     implementation(libs.kotlinx.collections.immutable)
 }

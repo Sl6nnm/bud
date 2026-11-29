@@ -39,12 +39,18 @@ interface IntelIndexDao {
         """
         SELECT intel_records.* FROM intel_records
         JOIN intel_records_fts ON intel_records.rowid = intel_records_fts.rowid
-        WHERE intel_records_fts MATCH :ftsQuery
+        WHERE intel_records_fts MATCH :ftsQuery AND intel_records.sourceKind != 'QUERY'
         ORDER BY intel_records.createdAtEpochMs DESC
         LIMIT 50
         """,
     )
     fun searchByFts(ftsQuery: String): Flow<List<IntelRecordEntity>>
+
+    @Query("SELECT * FROM intel_records WHERE sourceKind = 'QUERY' ORDER BY createdAtEpochMs DESC LIMIT 8")
+    fun recentQueries(): Flow<List<IntelRecordEntity>>
+
+    @Query("DELETE FROM intel_records")
+    suspend fun clearAll()
 }
 
 @Database(

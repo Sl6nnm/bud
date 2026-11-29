@@ -6,10 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.sentinel.core.database.fts.IntelIndexDao
 import com.sentinel.core.database.fts.IntelRecordEntity
 import com.sentinel.core.intake.MultimodalExtractor
+import com.sentinel.data.network.Confidence
 import com.sentinel.data.network.LiveIntelFinding
 import com.sentinel.data.network.LiveOsintProbeEngine
 import com.sentinel.domain.usecase.ResolveSearchIntentUseCase
 import com.sentinel.domain.usecase.ResolvedSearchTarget
+import com.sentinel.domain.usecase.TargetKind
 import com.sentinel.feature.search.ui.IntelSearchAction
 import com.sentinel.feature.search.ui.IntelSearchUiModel
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -44,6 +46,7 @@ class IntelSearchViewModel @Inject constructor(
 
     private val queryFlow = MutableStateFlow("")
     private val isProbingFlow = MutableStateFlow(false)
+    private val hasSearchedFlow = MutableStateFlow(false)
     private val targetsFlow = MutableStateFlow<List<ResolvedSearchTarget>>(emptyList())
     private val mediaMetaFlow = MutableStateFlow<Map<String, String>>(emptyMap())
     private val liveFindingsFlow = MutableStateFlow<List<LiveIntelFinding>>(emptyList())
@@ -53,55 +56,73 @@ class IntelSearchViewModel @Inject constructor(
         .debounce(200L)
         .flatMapLatest { raw ->
             val plan = resolveIntent(raw)
-            if (plan.ftsKeywords.isEmpty()) flowOf(emptyList())
-            else {
-                val fts = plan.ftsKeywords.joinToString(" OR ") { "${it.replace("\"", "")}*" }
-                intelIndexDao.searchByFts(fts).catch { emit(emptyList()) }
-            }
+            val tokens = plan.ftsKeywords
+                .map { kw -> kw.filter { it.isLetterOrDigit() } }
+                .filter { it.length >= 3 }
+                .distinct()
+            if (tokens.isEmpty()) flowOf(emptyList())
+            else intelIndexDao.searchByFts(tokens.joinToString(" OR ") { "$it*" })
+                .catch { emit(emptyList()) }
         }
 
+    private val recentFlow = intelIndexDao.recentQueries().catch { emit(emptyList()) }
+
+    @Suppress("UNCHECKED_CAST")
     val uiState: StateFlow<IntelSearchUiModel> = combine(
-        queryFlow, isProbingFlow, targetsFlow, mediaMetaFlow, liveFindingsFlow, localMatchesFlow,
+        queryFlow, isProbingFlow, hasSearchedFlow, targetsFlow, mediaMetaFlow,
+        liveFindingsFlow, localMatchesFlow, recentFlow,
     ) { values ->
         val query = values[0] as String
         val probing = values[1] as Boolean
-        val targets = values[2] as List<ResolvedSearchTarget>
-        val meta = values[3] as Map<String, String>
-        val live = values[4] as List<LiveIntelFinding>
-        val local = values[5] as List<IntelRecordEntity>
+        val searched = values[2] as Boolean
+        val targets = values[3] as List<ResolvedSearchTarget>
+        val meta = values[4] as Map<String, String>
+        val live = values[5] as List<LiveIntelFinding>
+        val local = values[6] as List<IntelRecordEntity>
+        val recent = values[7] as List<IntelRecordEntity>
 
-        val merged = buildList {
-            addAll(live)
-            local.forEach { rec ->
-                add(
-                    LiveIntelFinding(
-                        id = "local_${rec.id}",
-                        sourcePlatform = "Indexed Memory (${rec.sourceKind})",
-                        category = "Prior Intelligence",
-                        summary = rec.extractedContent.take(160),
-                        profileOrPivotUrl = "",
-                    ),
-                )
+        val history = local.mapNotNull { rec ->
+            if (live.any { "f_${it.id}" == rec.id }) return@mapNotNull null
+            val (platform, url) = rec.metadataSummary.split('|', limit = 2).let {
+                it.first() to it.getOrElse(1) { "" }
             }
+            LiveIntelFinding(
+                id = "local_${rec.id}",
+                sourcePlatform = platform,
+                category = "History",
+                summary = rec.primaryIdentifier,
+                profileOrPivotUrl = url,
+                confidence = Confidence.LIKELY,
+                details = if (rec.extractedContent.isBlank()) emptyMap() else mapOf("Saved" to rec.extractedContent.take(200)),
+            )
         }
+        val merged = (live + history).distinctBy { it.id }.sortedBy { it.confidence.ordinal }
 
         val summary = if (targets.isEmpty() && meta.isEmpty()) null else {
-            val names = targets.joinToString { "${it.displayLabel} (${it.kind.name.lowercase()})" }
-            if (probing) "Probing targets: $names…" else "Detected $names · ${merged.size} total intelligence results."
+            val verified = merged.count { it.category != "History" && it.confidence == Confidence.VERIFIED }
+            val likely = merged.count { it.category != "History" && it.confidence == Confidence.LIKELY }
+            val manual = merged.count { it.confidence == Confidence.UNVERIFIED }
+            val names = targets.joinToString { "${it.displayLabel} (${it.kind.name.lowercase().replace('_', ' ')})" }
+            if (probing) "Checking sources for $names…"
+            else "$names: $verified verified, $likely likely, $manual to check manually."
         }
 
         IntelSearchUiModel(
             query = query,
             isProbing = probing,
+            hasSearched = searched,
             resolvedTargets = targets.toImmutableList(),
             extractedMediaMetadata = meta.toImmutableMap(),
             synthesizedSummary = summary,
             liveFindings = merged.toImmutableList(),
+            recentQueries = recent.map { it.extractedContent }.distinct().toImmutableList(),
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = IntelSearchUiModel("", false, persistentListOf(), persistentMapOf(), null, persistentListOf()),
+        initialValue = IntelSearchUiModel(
+            "", false, false, persistentListOf(), persistentMapOf(), null, persistentListOf(), persistentListOf(),
+        ),
     )
 
     fun onAction(action: IntelSearchAction) {
@@ -117,10 +138,22 @@ class IntelSearchViewModel @Inject constructor(
                 targetsFlow.value = emptyList()
                 mediaMetaFlow.value = emptyMap()
                 liveFindingsFlow.value = emptyList()
+                hasSearchedFlow.value = false
                 isProbingFlow.value = false
             }
+            IntelSearchAction.ClearHistory -> viewModelScope.launch { safely { intelIndexDao.clearAll() } }
             is IntelSearchAction.ImageSelected -> processImage(action.uri)
             is IntelSearchAction.MediaFileSelected -> processMedia(action.uri)
+        }
+    }
+
+    private suspend fun safely(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // storage errors must never crash a search
         }
     }
 
@@ -130,27 +163,43 @@ class IntelSearchViewModel @Inject constructor(
         if (plan.targets.isEmpty()) return
         activeJob?.cancel()
         liveFindingsFlow.value = emptyList()
+        hasSearchedFlow.value = true
         isProbingFlow.value = true
 
         activeJob = viewModelScope.launch {
+            val self = coroutineContext[Job]
             try {
-                intelIndexDao.insertRecord(
-                    IntelRecordEntity(
-                        id = UUID.randomUUID().toString(),
-                        primaryIdentifier = plan.targets.first().displayLabel,
-                        sourceKind = "QUERY",
-                        extractedContent = raw,
-                        metadataSummary = plan.targets.joinToString { it.normalizedValue },
-                        createdAtEpochMs = System.currentTimeMillis(),
-                    ),
-                )
+                safely {
+                    intelIndexDao.insertRecord(
+                        IntelRecordEntity(
+                            id = UUID.nameUUIDFromBytes(raw.trim().lowercase().toByteArray()).toString(),
+                            primaryIdentifier = plan.targets.first().displayLabel,
+                            sourceKind = "QUERY",
+                            extractedContent = raw.trim(),
+                            metadataSummary = plan.targets.joinToString { it.normalizedValue },
+                            createdAtEpochMs = System.currentTimeMillis(),
+                        ),
+                    )
+                }
                 probeEngine.streamFindings(plan.targets).collect { hit ->
                     liveFindingsFlow.value = liveFindingsFlow.value + hit
+                    if (hit.confidence != Confidence.UNVERIFIED) {
+                        safely {
+                            intelIndexDao.insertRecord(
+                                IntelRecordEntity(
+                                    id = "f_${hit.id}",
+                                    primaryIdentifier = hit.summary,
+                                    sourceKind = "FINDING",
+                                    extractedContent = hit.details.entries.joinToString("; ") { "${it.key}: ${it.value}" },
+                                    metadataSummary = "${hit.sourcePlatform}|${hit.profileOrPivotUrl}",
+                                    createdAtEpochMs = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                    }
                 }
-            } catch (e: CancellationException) {
-                throw e
             } finally {
-                isProbingFlow.value = false
+                if (activeJob === self) isProbingFlow.value = false
             }
         }
     }
@@ -163,10 +212,15 @@ class IntelSearchViewModel @Inject constructor(
                 mediaMetaFlow.value = res.metadataMap
                 if (res.extractedText.isNotBlank()) {
                     queryFlow.value = res.extractedText
-                    runSearch(res.extractedText)
+                    val plan = resolveIntent(res.extractedText)
+                    targetsFlow.value = plan.targets
+                    val actionable = plan.targets.any {
+                        it.kind != TargetKind.FREE_QUESTION && it.kind != TargetKind.PERSON_NAME
+                    }
+                    if (actionable) runSearch(res.extractedText)
                 }
             } finally {
-                isProbingFlow.value = false
+                if (activeJob?.isActive != true) isProbingFlow.value = false
             }
         }
     }

@@ -1,4 +1,5 @@
 [versions]
+libphonenumber = "8.13.50"
 agp = "9.0.1"
 kotlin = "2.2.20"
 ksp = "2.2.20-2.0.2"
@@ -15,6 +16,7 @@ okhttp = "4.12.0"
 immutable = "0.4.0"
 
 [libraries]
+libphonenumber = { group = "com.googlecode.libphonenumber", name = "libphonenumber", version.ref = "libphonenumber" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
