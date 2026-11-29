@@ -83,6 +83,7 @@ data class IntelSearchUiModel(
     val synthesizedSummary: String?,
     val liveFindings: ImmutableList<LiveIntelFinding>,
     val recentQueries: ImmutableList<String>,
+    val suggestedPivots: ImmutableList<String>,
 )
 
 sealed interface IntelSearchAction {
@@ -316,11 +317,15 @@ fun IntelSearchScreen(
                             Column(modifier = Modifier.padding(spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                                 Text("Start a lookup", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                                 Text(
-                                    "Verified results come from live public APIs. Sites that block automated checks appear as links to check manually. You can also share text, screenshots or media into Sentinel from any app.",
+                                    "Username checks use the community WhatsMyName site list. Verified results come from live public APIs. Sites that block automated checks appear as links to check manually. You can also share text, screenshots or media into Sentinel from any app.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                                    AssistChip(
+                                        onClick = { runCatching { uriHandler.openUri("https://osintframework.com") } },
+                                        label = { Text("OSINT Framework") },
+                                    )
                                     listOf("@torvalds", "kernel.org", "+968 91234567").forEach { sample ->
                                         AssistChip(
                                             onClick = {
@@ -389,6 +394,29 @@ fun IntelSearchScreen(
                     item(key = "synthesized_answer") {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(spacing.md))
+                        }
+                    }
+                }
+
+                if (state.suggestedPivots.isNotEmpty()) {
+                    item(key = "related_identifiers") {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                            Text(
+                                "Related identifiers (tap to search)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                                state.suggestedPivots.forEach { q ->
+                                    AssistChip(
+                                        onClick = {
+                                            onAction(IntelSearchAction.QueryChanged(q))
+                                            onAction(IntelSearchAction.ExecuteSearch)
+                                        },
+                                        label = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

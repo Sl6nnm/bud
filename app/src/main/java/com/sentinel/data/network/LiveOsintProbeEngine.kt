@@ -1,18 +1,26 @@
 package com.sentinel.data.network
 
+import android.content.Context
 import com.google.i18n.phonenumbers.PhoneNumberUtil
 import com.sentinel.core.common.AppDispatchers
 import com.sentinel.domain.usecase.ResolvedSearchTarget
 import com.sentinel.domain.usecase.TargetKind
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -36,12 +44,30 @@ private typealias Probe = suspend () -> List<LiveIntelFinding>
 
 private class HttpResult(val code: Int, val body: String)
 
+private class WmnSite(
+    val name: String,
+    val uri: String,
+    val pretty: String?,
+    val eCode: Int,
+    val eString: String,
+    val mString: String,
+    val cat: String,
+    val headers: Map<String, String>,
+    val strip: String,
+)
+
+private const val WMN_URL = "https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json"
+private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+private val API_PLATFORMS = setOf("github", "reddit", "gitlab", "hackernews", "hacker news", "keybase", "devto", "dev community")
+
 private const val UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 private const val MAX_BODY = 3_000_000
 
 private fun JSONObject.str(key: String): String? =
     if (isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() }
+
+private fun JSONArray.strings(): List<String> = (0 until length()).map { optString(it) }
 
 private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
 
@@ -58,6 +84,7 @@ private fun md5(s: String): String =
         .joinToString("") { "%02x".format(it) }
 
 class LiveOsintProbeEngine @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient,
     private val dispatchers: AppDispatchers,
 ) {
@@ -75,6 +102,17 @@ class LiveOsintProbeEngine @Inject constructor(
                 results.forEach { send(it) }
             }
         }
+        targets.filter { it.kind == TargetKind.USERNAME }.forEach { t ->
+            launch {
+                try {
+                    wmnScan(t.normalizedValue) { send(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // site list unavailable: the API probes still ran
+                }
+            }
+        }
     }
 
     private fun probesFor(t: ResolvedSearchTarget): List<Probe> {
@@ -90,12 +128,18 @@ class LiveOsintProbeEngine @Inject constructor(
 
     // ---------- HTTP ----------
 
-    private suspend fun get(url: String, accept: String? = null): HttpResult? = withContext(dispatchers.io) {
-        val builder = Request.Builder().url(url).header("User-Agent", UA)
-        if (accept != null) builder.header("Accept", accept)
+    private suspend fun get(
+        url: String,
+        accept: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        limit: Long = MAX_BODY.toLong(),
+    ): HttpResult? = withContext(dispatchers.io) {
         runCatching {
+            val builder = Request.Builder().url(url).header("User-Agent", UA)
+            if (accept != null) builder.header("Accept", accept)
+            headers.forEach { (k, v) -> builder.header(k, v) }
             okHttpClient.newCall(builder.build()).execute().use { res ->
-                HttpResult(res.code, res.body?.string().orEmpty().take(MAX_BODY))
+                HttpResult(res.code, res.peekBody(limit).string())
             }
         }.getOrNull()
     }
@@ -235,8 +279,8 @@ class LiveOsintProbeEngine @Inject constructor(
                 "Name" to j.str("name"),
                 "Summary" to j.str("summary")?.take(160),
                 "Location" to j.str("location"),
-                "GitHub" to j.str("github_username"),
-                "Twitter" to j.str("twitter_username"),
+                "GitHub" to j.str("github_username")?.let { "@$it" },
+                "Twitter" to j.str("twitter_username")?.let { "@$it" },
                 "Joined" to j.str("joined_at"),
             ),
         )
@@ -248,7 +292,7 @@ class LiveOsintProbeEngine @Inject constructor(
         if (r.code != 200) return null
         val me = runCatching { JSONObject(r.body).optJSONArray("them")?.optJSONObject(0) }.getOrNull() ?: return null
         val proofs = me.optJSONObject("proofs_summary")?.optJSONArray("all")?.objects()
-            ?.joinToString(", ") { "${it.optString("proof_type")}: ${it.optString("nametag")}" }
+            ?.joinToString(", ") { "${it.optString("proof_type")}: @${it.optString("nametag")}" }
         val profile = me.optJSONObject("profile")
         return found(
             "Keybase", "https://keybase.io/$u", u, Confidence.VERIFIED,
@@ -264,9 +308,11 @@ class LiveOsintProbeEngine @Inject constructor(
 
     private fun emailProbes(email: String): List<Probe> = listOf<Probe>(
         { listOfNotNull(gravatar(email)) },
+        { listOfNotNull(mailDomain(email)) },
         {
             listOf(
                 link("pivot_email_google_$email", "Google", "Search the exact address \"$email\"", "https://www.google.com/search?q=${enc("\"$email\"")}"),
+                link("pivot_email_epieos_$email", "Epieos", "Reverse lookup of $email (linked accounts)", "https://epieos.com/?q=${enc(email)}&t=email"),
                 link("pivot_email_hibp_$email", "Have I Been Pwned", "Check whether $email appears in known breaches", "https://haveibeenpwned.com/account/${enc(email)}"),
             )
         },
@@ -301,6 +347,9 @@ class LiveOsintProbeEngine @Inject constructor(
     private fun domainProbes(d: String): List<Probe> = listOf<Probe>(
         { listOfNotNull(rdap(d)) },
         { listOfNotNull(certTransparency(d)) },
+        { dnsAndExposure(d) },
+        { listOfNotNull(hostSearch(d)) },
+        { listOfNotNull(wayback(d)) },
         {
             listOf(
                 link("pivot_dom_icann_$d", "ICANN Lookup", "Registration record for $d", "https://lookup.icann.org/en/lookup?name=$d"),
@@ -389,12 +438,14 @@ class LiveOsintProbeEngine @Inject constructor(
                 confidence = Confidence.VERIFIED,
                 details = details(
                     "International" to util.format(num, PhoneNumberUtil.PhoneNumberFormat.INTERNATIONAL),
+                    "Country" to region?.let { Locale("", it).getDisplayCountry(Locale.ENGLISH) },
                     "Region" to region,
                     "Line type" to util.getNumberType(num).name,
                 ),
             )
         }
         out += link("pivot_wa_$digits", "WhatsApp", "Open a WhatsApp chat with +$digits", "https://wa.me/$digits")
+        out += link("pivot_phone_epieos_$digits", "Epieos", "Reverse lookup of +$digits", "https://epieos.com/?q=${enc("+$digits")}&t=phone")
         out += link("pivot_tg_$digits", "Telegram", "Look up +$digits on Telegram", "https://t.me/+$digits")
         out += link("pivot_phone_google_$digits", "Google", "Search the number +$digits", "https://www.google.com/search?q=${enc("\"+$digits\"")}")
         return out
@@ -409,4 +460,198 @@ class LiveOsintProbeEngine @Inject constructor(
         link("pivot_fb_$q", "Facebook", "Search \"$q\"", "https://www.facebook.com/search/top?q=${enc(q)}"),
         link("pivot_x_$q", "X", "Posts mentioning \"$q\"", "https://x.com/search?q=${enc(q)}"),
     )
+
+    // ---------- WhatsMyName scan ----------
+
+    private val wmnMutex = Mutex()
+    private var wmnCache: List<WmnSite>? = null
+
+    private suspend fun loadWmn(): List<WmnSite> = wmnMutex.withLock {
+        wmnCache ?: withContext(dispatchers.io) {
+            val file = File(context.filesDir, "wmn-data.json")
+            val fresh = file.exists() && System.currentTimeMillis() - file.lastModified() < 7L * 24 * 3600 * 1000
+            var text: String? = if (fresh) runCatching { file.readText() }.getOrNull() else null
+            if (text == null) {
+                val r = get(WMN_URL, limit = 8_000_000L)
+                text = if (r != null && r.code == 200 && r.body.length > 10_000) {
+                    runCatching { file.writeText(r.body) }
+                    r.body
+                } else {
+                    runCatching { file.readText() }.getOrNull()
+                }
+            }
+            parseWmn(text)
+        }.also { if (it.isNotEmpty()) wmnCache = it }
+    }
+
+    private fun parseWmn(text: String?): List<WmnSite> {
+        if (text == null) return emptyList()
+        val sites = runCatching { JSONObject(text).optJSONArray("sites") }.getOrNull() ?: return emptyList()
+        return sites.objects().mapNotNull { o ->
+            val uri = o.str("uri_check") ?: return@mapNotNull null
+            val name = o.str("name") ?: return@mapNotNull null
+            val cat = o.str("cat") ?: "misc"
+            val skip = !uri.contains("{account}") ||
+                o.str("post_body") != null ||
+                (o.optJSONArray("protection")?.length() ?: 0) > 0 ||
+                cat.contains("NSFW", ignoreCase = true) ||
+                (o.has("valid") && !o.optBoolean("valid", true)) ||
+                name.lowercase() in API_PLATFORMS
+            if (skip) return@mapNotNull null
+            val hdrs = o.optJSONObject("headers")?.let { h ->
+                h.keys().asSequence().associateWith { k -> h.optString(k) }
+            }.orEmpty()
+            WmnSite(
+                name = name,
+                uri = uri,
+                pretty = o.str("uri_pretty"),
+                eCode = o.optInt("e_code", 200),
+                eString = o.optString("e_string", ""),
+                mString = o.optString("m_string", ""),
+                cat = cat,
+                headers = hdrs,
+                strip = o.optString("strip_bad_char", ""),
+            )
+        }
+    }
+
+    private suspend fun wmnScan(user: String, emit: suspend (LiveIntelFinding) -> Unit) {
+        val sites = loadWmn()
+        val gate = Semaphore(20)
+        coroutineScope {
+            sites.forEach { site ->
+                launch {
+                    val hit = gate.withPermit { wmnCheck(site, user) }
+                    if (hit != null) emit(hit)
+                }
+            }
+        }
+    }
+
+    private suspend fun wmnCheck(s: WmnSite, user: String): LiveIntelFinding? {
+        val acct = if (s.strip.isNotEmpty()) user.filterNot { it in s.strip } else user
+        if (acct.isEmpty()) return null
+        val r = get(s.uri.replace("{account}", acct), headers = s.headers, limit = 400_000L) ?: return null
+        val hit = r.code == s.eCode &&
+            (s.eString.isBlank() || r.body.contains(s.eString)) &&
+            (s.mString.isBlank() || !r.body.contains(s.mString)) &&
+            (s.eString.isNotBlank() || s.mString.isNotBlank())
+        if (!hit) return null
+        return LiveIntelFinding(
+            id = "wmn_${s.name}_$user",
+            sourcePlatform = s.name,
+            category = s.cat.replaceFirstChar { it.uppercase() },
+            summary = "Profile probably exists: @$user",
+            profileOrPivotUrl = (s.pretty ?: s.uri).replace("{account}", acct),
+            confidence = Confidence.LIKELY,
+        )
+    }
+
+    // ---------- DNS / exposure / archive ----------
+
+    private suspend fun doh(name: String, type: String): List<String> {
+        val r = get("https://dns.google/resolve?name=${enc(name)}&type=$type", "application/dns-json") ?: return emptyList()
+        if (r.code != 200) return emptyList()
+        val ans = runCatching { JSONObject(r.body).optJSONArray("Answer") }.getOrNull() ?: return emptyList()
+        return ans.objects().mapNotNull { it.str("data") }
+    }
+
+    private suspend fun mailDomain(email: String): LiveIntelFinding? {
+        val domain = email.substringAfter('@', "")
+        if (domain.isEmpty()) return null
+        val mx = doh(domain, "MX")
+        return LiveIntelFinding(
+            id = "mx_$domain",
+            sourcePlatform = "DNS (MX)",
+            category = "Email Domain",
+            summary = if (mx.isEmpty()) "$domain has no mail servers, so this address likely cannot receive mail" else "$domain accepts mail",
+            profileOrPivotUrl = "",
+            confidence = Confidence.VERIFIED,
+            details = details("Mail servers" to mx.take(5).joinToString(", ").ifEmpty { null }),
+        )
+    }
+
+    private suspend fun dnsAndExposure(d: String): List<LiveIntelFinding> {
+        val a = doh(d, "A").filter { IPV4.matches(it) }
+        val mx = doh(d, "MX")
+        val ns = doh(d, "NS")
+        val txt = doh(d, "TXT")
+        val out = mutableListOf<LiveIntelFinding>()
+        if (a.isNotEmpty() || mx.isNotEmpty() || ns.isNotEmpty() || txt.isNotEmpty()) {
+            out += LiveIntelFinding(
+                id = "dns_$d",
+                sourcePlatform = "DNS",
+                category = "Domain Records",
+                summary = "Live DNS records for $d",
+                profileOrPivotUrl = "",
+                confidence = Confidence.VERIFIED,
+                details = details(
+                    "A" to a.joinToString(", ").ifEmpty { null },
+                    "MX" to mx.take(5).joinToString(", ").ifEmpty { null },
+                    "NS" to ns.take(5).joinToString(", ").ifEmpty { null },
+                    "TXT" to txt.take(4).joinToString(" | ") { it.trim('"').take(120) }.ifEmpty { null },
+                ),
+            )
+        }
+        a.take(3).forEach { ip -> internetDb(ip)?.let { out += it } }
+        return out
+    }
+
+    private suspend fun internetDb(ip: String): LiveIntelFinding? {
+        val r = get("https://internetdb.shodan.io/$ip") ?: return null
+        if (r.code != 200) return null
+        val j = runCatching { JSONObject(r.body) }.getOrNull() ?: return null
+        val ports = j.optJSONArray("ports")?.strings().orEmpty()
+        val vulns = j.optJSONArray("vulns")?.strings().orEmpty()
+        return LiveIntelFinding(
+            id = "idb_$ip",
+            sourcePlatform = "Shodan InternetDB",
+            category = "Exposure",
+            summary = "${ports.size} open port(s) seen on $ip" + if (vulns.isNotEmpty()) ", ${vulns.size} known CVE(s)" else "",
+            profileOrPivotUrl = "https://www.shodan.io/host/$ip",
+            confidence = Confidence.VERIFIED,
+            details = details(
+                "Ports" to ports.joinToString(", ").ifEmpty { null },
+                "Hostnames" to j.optJSONArray("hostnames")?.strings()?.take(8)?.joinToString(", ")?.ifEmpty { null },
+                "CVEs" to vulns.take(10).joinToString(", ").ifEmpty { null },
+                "Tags" to j.optJSONArray("tags")?.strings()?.joinToString(", ")?.ifEmpty { null },
+            ),
+        )
+    }
+
+    private suspend fun hostSearch(d: String): LiveIntelFinding? {
+        val r = get("https://api.hackertarget.com/hostsearch/?q=${enc(d)}") ?: return null
+        if (r.code != 200 || r.body.startsWith("error", ignoreCase = true) || r.body.contains("API count exceeded")) return null
+        val hosts = r.body.lines().mapNotNull { line ->
+            val parts = line.split(',')
+            if (parts.size >= 2 && parts[0].endsWith(d)) "${parts[0]} (${parts[1]})" else null
+        }
+        if (hosts.isEmpty()) return null
+        return LiveIntelFinding(
+            id = "ht_$d",
+            sourcePlatform = "HackerTarget",
+            category = "Hosts",
+            summary = "${hosts.size} known host(s) under $d",
+            profileOrPivotUrl = "",
+            confidence = Confidence.VERIFIED,
+            details = mapOf("Hosts" to hosts.take(30).joinToString(", ") + if (hosts.size > 30) " …" else ""),
+        )
+    }
+
+    private suspend fun wayback(d: String): LiveIntelFinding? {
+        val r = get("https://archive.org/wayback/available?url=${enc(d)}") ?: return null
+        if (r.code != 200) return null
+        val c = runCatching {
+            JSONObject(r.body).optJSONObject("archived_snapshots")?.optJSONObject("closest")
+        }.getOrNull() ?: return null
+        return LiveIntelFinding(
+            id = "wayback_$d",
+            sourcePlatform = "Wayback Machine",
+            category = "Archive",
+            summary = "Archived snapshots of $d exist",
+            profileOrPivotUrl = c.str("url") ?: "https://web.archive.org/web/*/$d",
+            confidence = Confidence.VERIFIED,
+            details = details("Latest snapshot" to c.str("timestamp")?.take(8)),
+        )
+    }
 }

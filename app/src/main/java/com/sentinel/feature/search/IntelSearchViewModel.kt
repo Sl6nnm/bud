@@ -35,6 +35,12 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
 
+private val COMMON_SITES = setOf(
+    "github.com", "gitlab.com", "twitter.com", "x.com", "linkedin.com", "facebook.com", "instagram.com",
+    "youtube.com", "reddit.com", "gravatar.com", "keybase.io", "t.me", "medium.com", "dev.to", "google.com",
+    "ycombinator.com", "archive.org", "shodan.io", "wikipedia.org",
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class IntelSearchViewModel @Inject constructor(
@@ -98,6 +104,22 @@ class IntelSearchViewModel @Inject constructor(
         }
         val merged = (live + history).distinctBy { it.id }.sortedBy { it.confidence.ordinal }
 
+        val known = targets.map { it.normalizedValue.lowercase() }.toSet()
+        val detailText = live.filter { it.confidence != Confidence.UNVERIFIED }
+            .joinToString("\n") { f -> f.details.values.joinToString("\n") }
+        val fromDetails = resolveIntent(detailText).targets
+            .filter { it.kind == TargetKind.USERNAME || it.kind == TargetKind.EMAIL || it.kind == TargetKind.DOMAIN }
+            .filter { it.kind != TargetKind.DOMAIN || it.normalizedValue !in COMMON_SITES }
+            .map { it.displayLabel }
+        val fromEmails = targets.filter { it.kind == TargetKind.EMAIL }
+            .map { it.normalizedValue.substringBefore('@') }
+            .filter { it.length >= 3 && it.all { c -> c.isLetterOrDigit() || c == '_' } }
+            .map { "@$it" }
+        val pivots = (fromEmails + fromDetails)
+            .filter { it.removePrefix("@").lowercase() !in known && it.lowercase() !in known }
+            .distinct()
+            .take(8)
+
         val summary = if (targets.isEmpty() && meta.isEmpty()) null else {
             val verified = merged.count { it.category != "History" && it.confidence == Confidence.VERIFIED }
             val likely = merged.count { it.category != "History" && it.confidence == Confidence.LIKELY }
@@ -116,12 +138,14 @@ class IntelSearchViewModel @Inject constructor(
             synthesizedSummary = summary,
             liveFindings = merged.toImmutableList(),
             recentQueries = recent.map { it.extractedContent }.distinct().toImmutableList(),
+            suggestedPivots = pivots.toImmutableList(),
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = IntelSearchUiModel(
             "", false, false, persistentListOf(), persistentMapOf(), null, persistentListOf(), persistentListOf(),
+            persistentListOf(),
         ),
     )
 
