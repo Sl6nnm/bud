@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -100,6 +101,7 @@ fun MainScreen() {
     var tab by remember { mutableIntStateOf(0) }
     val selected = remember { mutableStateListOf<String>() }
     var viewing by remember { mutableStateOf<File?>(null) }
+    var pendingDelete by remember { mutableStateOf<List<File>?>(null) }
     val folders = Folder.values()
     val labels = listOf("Inbox", "AI", "Answers", "Downloads", "Settings")
     val icons = listOf(Icons.Default.Email, Icons.Default.Build, Icons.Default.Check, Icons.Default.PlayArrow, Icons.Default.Settings)
@@ -107,8 +109,11 @@ fun MainScreen() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) {
             Hub.job(ctx, "Import") {
-                for (u in uris) Store.importUri(ctx.applicationContext, u)
-                Hub.say("✓ Imported " + uris.size + " item(s)")
+                val results = uris.map { Store.importUri(ctx.applicationContext, it) }
+                val extracted = results.sumOf { it.derived.size }
+                val suffix = if (extracted > 0) " (extracted $extracted file(s) to AI/Extracted)" else ""
+                Hub.say("✓ Imported " + results.size + " item(s)" + suffix)
+                results.mapNotNull { it.note }.forEach { Hub.say("• " + it) }
             }
         }
     }
@@ -171,9 +176,16 @@ fun MainScreen() {
                                 selected.clear()
                             }) { Text("Save") }
                             TextButton(onClick = {
-                                for (p in selected.toList()) File(p).delete()
-                                selected.clear()
-                                Hub.bump()
+                                val targets = selected.map { File(it) }
+                                val originals = targets.filter { Store.isOriginal(it) }
+                                if (originals.isNotEmpty()) {
+                                    Hub.say(
+                                        "✘ Originals cannot be deleted: " +
+                                            originals.joinToString { it.name },
+                                    )
+                                } else if (targets.isNotEmpty()) {
+                                    pendingDelete = targets
+                                }
                             }) { Text("Delete") }
                         }
                     }
@@ -215,6 +227,30 @@ fun MainScreen() {
             }
         }
     }
+
+    val deleting = pendingDelete
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete derived files?") },
+            text = {
+                Text("${deleting.size} file(s) will be deleted. Originals are not affected.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    var deleted = 0
+                    for (f in deleting) if (f.delete()) deleted++
+                    selected.clear()
+                    pendingDelete = null
+                    Hub.say("Deleted $deleted file(s)")
+                    Hub.bump()
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -240,17 +276,41 @@ fun formatSize(b: Long): String = when {
 @Composable
 fun Editor(f: File, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    var text by remember(f) { mutableStateOf(try { f.readText() } catch (e: Exception) { "" }) }
+    var file by remember(f) { mutableStateOf(f) }
+    var text by remember(file) {
+        mutableStateOf(try { file.readText() } catch (e: Exception) { "" })
+    }
+    val original = Store.isOriginal(file)
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(f.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TextButton(onClick = {
-                Store.writeTextAtomic(f, text)
-                Hub.say("✓ Saved " + f.name)
-                Hub.bump()
-            }) { Text("Save") }
+            Text(file.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!original) {
+                TextButton(onClick = {
+                    Store.writeTextAtomic(file, text)
+                    Hub.say("✓ Saved " + file.name)
+                    Hub.bump()
+                }) { Text("Save") }
+            }
             TextButton(onClick = { Hub.copy(ctx, text) }) { Text("Copy") }
             TextButton(onClick = onClose) { Text("Close") }
+        }
+        if (original) {
+            Text(
+                "Original file - read-only. Editing creates a separate copy in AI/Prepared.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            TextButton(onClick = {
+                try {
+                    val copy = Store.derivedCopy(file)
+                    file = copy
+                    text = try { copy.readText() } catch (e: Exception) { "" }
+                    Hub.say("✓ Created editable copy: " + copy.name)
+                    Hub.bump()
+                } catch (e: Throwable) {
+                    Hub.say("✘ Could not create copy: " + (e.message ?: e.javaClass.simpleName))
+                }
+            }) { Text("Create editable copy") }
         }
         OutlinedTextField(
             value = text,

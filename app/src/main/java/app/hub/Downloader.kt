@@ -69,12 +69,15 @@ object Downloader {
             .trim('_')
             .take(60)
         val f = Store.unique(Store.dir(Folder.INBOX), "web_$slug.md")
-        f.writeText(md)
+        Store.writeTextAtomic(f, md)
         return f
     }
 
     fun saveLink(url: String) {
-        val f = File(Store.dir(Folder.INBOX), "links.txt")
-        f.appendText(url + "\n")
+        // App-owned link log is derived data; keep it out of Inbox so it can never
+        // append to an imported original that happens to be named links.txt.
+        val f = File(Store.dir(Folder.AI), "links.txt")
+        val previous = if (f.exists()) f.readText() else ""
+        Store.writeTextAtomic(f, previous + url + "\n")
     }
 }

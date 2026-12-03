@@ -31,8 +31,8 @@ class HubApp : Application() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
-                val inbox = File(filesDir, "hub/Inbox").apply { mkdirs() }
-                File(inbox, "crash_" + System.currentTimeMillis() + ".txt").writeText(
+                val logs = File(filesDir, "hub/AI/Logs").apply { mkdirs() }
+                File(logs, "crash_" + System.currentTimeMillis() + ".txt").writeText(
                     Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\nthread: " + thread.name + "\n\n" +
                         error.stackTraceToString(),
                 )

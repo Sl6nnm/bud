@@ -56,10 +56,14 @@ class ShareActivity : ComponentActivity() {
 
         if (uris.isNotEmpty()) {
             Hub.job(this, "Import") {
-                val files = ArrayList<File>()
-                for (u in uris) files.add(Store.importUri(app, u))
+                val results = ArrayList<ImportResult>()
+                for (u in uris) results.add(Store.importUri(app, u))
+                val files = results.map { it.original }
                 imported = files
-                Hub.say("✓ Saved " + files.size + " item(s) to Inbox")
+                val extracted = results.sumOf { it.derived.size }
+                val suffix = if (extracted > 0) " (extracted $extracted file(s) to AI/Extracted)" else ""
+                Hub.say("✓ Saved " + files.size + " item(s) to Inbox" + suffix)
+                results.mapNotNull { it.note }.forEach { Hub.say("• " + it) }
                 if (Prefs.autoSend) Hub.doAsk(app, files)
             }
         } else if (text != null && text.isNotBlank()) {

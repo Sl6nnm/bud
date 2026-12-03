@@ -143,7 +143,7 @@ object Hub {
                 }
                 LinkMode.SAVE -> {
                     Downloader.saveLink(url)
-                    say("✓ Link saved to Inbox/links.txt")
+                    say("✓ Link saved to AI/links.txt")
                 }
             }
         }

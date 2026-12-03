@@ -85,8 +85,9 @@ object Convert {
     }
 
     /**
-     * Atomically bundles [inputs] (files or folders) into AI-ready Markdown parts of at most
-     * [partBytes] bytes (UTF-8 safe) in the AI folder. Old parts are replaced only after staging succeeds.
+     * Bundles [inputs] (files or folders) into AI-ready Markdown parts of at most [partBytes]
+     * bytes (UTF-8 safe). Each call writes a new `AI/Prepared/bundle_*` folder, so one bundle
+     * never deletes another operation's output.
      */
     fun bundle(inputs: List<File>, partBytes: Int): Result {
         val all = ArrayList<File>()
@@ -121,33 +122,42 @@ object Convert {
             manifest.append("- `").append(rel).append("`\n")
             body.append("\n\n## File: ").append(rel).append("\n\n").append(t).append("\n")
         }
-        val aiDir = Store.dir(Folder.AI)
         if (n == 0) return Result(emptyList(), 0, skipped)
 
         val text = "# AI Context Bundle ($n files)\n\n### Included Files\n" + manifest + "\n---\n" + body
         val chunks = chunk(text, partBytes)
         val width = maxOf(2, (chunks.size - 1).toString().length)
+        val bundleDir = Store.unique(
+            Store.preparedDir(),
+            "bundle_" + System.currentTimeMillis(),
+        )
+        bundleDir.mkdirs()
         val staged = ArrayList<Pair<File, File>>()
         try {
             for ((idx, c) in chunks.withIndex()) {
                 val finalName = "part_" + idx.toString().padStart(width, '0') + ".md"
-                val tmp = File(aiDir, "." + finalName + ".part")
-                val dst = File(aiDir, finalName)
+                val tmp = File(bundleDir, "." + finalName + ".part")
+                val dst = File(bundleDir, finalName)
                 tmp.writeText(c, Charsets.UTF_8)
                 staged.add(tmp to dst)
             }
         } catch (e: Throwable) {
             staged.forEach { (tmp, _) -> tmp.delete() }
+            bundleDir.deleteRecursively()
             throw e
         }
-        aiDir.listFiles()?.filter { it.name.startsWith("part_") }?.forEach { it.delete() }
         val parts = ArrayList<File>()
-        for ((tmp, dst) in staged) {
-            if (!tmp.renameTo(dst)) {
-                tmp.copyTo(dst, overwrite = true)
-                tmp.delete()
+        try {
+            for ((tmp, dst) in staged) {
+                if (!tmp.renameTo(dst)) {
+                    tmp.copyTo(dst, overwrite = true)
+                    tmp.delete()
+                }
+                parts.add(dst)
             }
-            parts.add(dst)
+        } catch (e: Throwable) {
+            bundleDir.deleteRecursively()
+            throw e
         }
         return Result(parts, n, skipped)
     }
