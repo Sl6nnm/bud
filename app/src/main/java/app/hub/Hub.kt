@@ -1,5 +1,6 @@
 package app.hub
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -121,7 +122,7 @@ object Hub {
         val answer = OpenRouter.ask(Prefs.model, Prefs.prompt, r.parts[0].readText())
         val base = files.first().nameWithoutExtension.take(40)
         val out = Store.unique(Store.dir(Folder.ANSWERS), base + "_" + stamp() + ".md")
-        out.writeText(answer)
+        Store.writeTextAtomic(out, answer)
         copy(ctx, answer)
         say("✓ Answer saved (Answers tab) and copied to the clipboard")
     }
@@ -148,12 +149,23 @@ object Hub {
         }
     }
 
-    fun isEditable(f: File): Boolean = f.length() < 300_000 && Convert.looksText(f)
+    fun isEditable(f: File): Boolean {
+        val ext = f.extension.lowercase()
+        if (ext in setOf("md", "txt", "log", "json", "csv", "xml", "yml", "yaml", "kt", "py", "sh")) {
+            return f.length() < 500_000
+        }
+        return f.length() < 300_000 && Convert.looksText(f)
+    }
 
     fun mime(f: File): String {
-        val ext = f.extension.lowercase()
-        if (ext == "md" || ext == "log" || ext == "csv" || ext == "json" || ext == "txt") return "text/plain"
-        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        return when (val ext = f.extension.lowercase()) {
+            "md", "log", "csv", "json", "txt" -> "text/plain"
+            "mp4", "m4v" -> "video/mp4"
+            "mp3" -> "audio/mpeg"
+            "opus", "ogg" -> "audio/ogg"
+            "pdf" -> "application/pdf"
+            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        }
     }
 
     private fun uriFor(ctx: Context, f: File): Uri =
@@ -161,32 +173,44 @@ object Hub {
 
     fun shareFiles(ctx: Context, files: List<File>) {
         if (files.isEmpty()) return
-        val uris = ArrayList<Uri>()
-        for (f in files) uris.add(uriFor(ctx, f))
-        val i: Intent
-        if (uris.size == 1) {
-            i = Intent(Intent.ACTION_SEND)
-            i.putExtra(Intent.EXTRA_STREAM, uris[0])
-            i.type = mime(files[0])
-        } else {
-            i = Intent(Intent.ACTION_SEND_MULTIPLE)
-            i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            i.type = "*/*"
+        try {
+            val uris = ArrayList<Uri>()
+            for (f in files) uris.add(uriFor(ctx, f))
+            val i: Intent
+            if (uris.size == 1) {
+                i = Intent(Intent.ACTION_SEND)
+                i.putExtra(Intent.EXTRA_STREAM, uris[0])
+                i.type = mime(files[0])
+            } else {
+                i = Intent(Intent.ACTION_SEND_MULTIPLE)
+                i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                i.type = "*/*"
+            }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val chooser = Intent.createChooser(i, "Share")
+            if (ctx !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(chooser)
+        } catch (e: Throwable) {
+            say("✘ Share failed: " + (e.message ?: e.javaClass.simpleName))
         }
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val chooser = Intent.createChooser(i, "Share")
-        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(chooser)
     }
 
     fun open(ctx: Context, f: File) {
-        val i = Intent(Intent.ACTION_VIEW)
-        i.setDataAndType(uriFor(ctx, f), mime(f))
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            ctx.startActivity(i)
-        } catch (e: Exception) {
-            say("No app can open " + f.name)
+            if (!f.exists()) {
+                say("File not found: " + f.name)
+                bump()
+                return
+            }
+            val uri = uriFor(ctx, f)
+            val i = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime(f))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(Intent.createChooser(i, f.name))
+        } catch (e: Throwable) {
+            say("✘ Cannot open " + f.name + ": " + (e.message ?: e.javaClass.simpleName))
         }
     }
 

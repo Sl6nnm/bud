@@ -245,7 +245,7 @@ fun Editor(f: File, onClose: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(f.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = {
-                f.writeText(text)
+                Store.writeTextAtomic(f, text)
                 Hub.say("✓ Saved " + f.name)
                 Hub.bump()
             }) { Text("Save") }

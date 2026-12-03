@@ -16,6 +16,7 @@ object Convert {
 
     fun looksText(f: File): Boolean {
         if (!f.isFile) return false
+        if (f.length() == 0L) return true
         val buf = ByteArray(4096)
         val n = f.inputStream().use { it.read(buf) }
         if (n <= 0) return false
@@ -84,15 +85,20 @@ object Convert {
     }
 
     /**
-     * Bundles [inputs] (files or folders) into AI-ready Markdown parts of at most [partBytes] bytes
-     * (UTF-8 safe) in the AI folder. Old parts are replaced.
+     * Atomically bundles [inputs] (files or folders) into AI-ready Markdown parts of at most
+     * [partBytes] bytes (UTF-8 safe) in the AI folder. Old parts are replaced only after staging succeeds.
      */
     fun bundle(inputs: List<File>, partBytes: Int): Result {
         val all = ArrayList<File>()
         for (i in inputs) {
             if (i.isDirectory) {
-                all.addAll(i.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.sortedBy { it.path }.toList())
-            } else {
+                all.addAll(
+                    i.walkTopDown()
+                        .filter { it.isFile && !it.name.startsWith(".") && !it.name.startsWith("crash_") }
+                        .sortedBy { it.path }
+                        .toList(),
+                )
+            } else if (!i.name.startsWith("crash_")) {
                 all.add(i)
             }
         }
@@ -116,17 +122,32 @@ object Convert {
             body.append("\n\n## File: ").append(rel).append("\n\n").append(t).append("\n")
         }
         val aiDir = Store.dir(Folder.AI)
-        aiDir.listFiles()?.filter { it.name.startsWith("part_") }?.forEach { it.delete() }
         if (n == 0) return Result(emptyList(), 0, skipped)
 
         val text = "# AI Context Bundle ($n files)\n\n### Included Files\n" + manifest + "\n---\n" + body
         val chunks = chunk(text, partBytes)
         val width = maxOf(2, (chunks.size - 1).toString().length)
+        val staged = ArrayList<Pair<File, File>>()
+        try {
+            for ((idx, c) in chunks.withIndex()) {
+                val finalName = "part_" + idx.toString().padStart(width, '0') + ".md"
+                val tmp = File(aiDir, "." + finalName + ".part")
+                val dst = File(aiDir, finalName)
+                tmp.writeText(c, Charsets.UTF_8)
+                staged.add(tmp to dst)
+            }
+        } catch (e: Throwable) {
+            staged.forEach { (tmp, _) -> tmp.delete() }
+            throw e
+        }
+        aiDir.listFiles()?.filter { it.name.startsWith("part_") }?.forEach { it.delete() }
         val parts = ArrayList<File>()
-        for ((idx, c) in chunks.withIndex()) {
-            val f = File(aiDir, "part_" + idx.toString().padStart(width, '0') + ".md")
-            f.writeText(c)
-            parts.add(f)
+        for ((tmp, dst) in staged) {
+            if (!tmp.renameTo(dst)) {
+                tmp.copyTo(dst, overwrite = true)
+                tmp.delete()
+            }
+            parts.add(dst)
         }
         return Result(parts, n, skipped)
     }
