@@ -42,6 +42,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
+    testImplementation("junit:junit:4.13.2")
+
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("org.jsoup:jsoup:1.17.2")
     implementation("io.github.junkfood02.youtubedl-android:library:0.17.4")
