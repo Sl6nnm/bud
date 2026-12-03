@@ -20,10 +20,11 @@ data class TermuxResult(
     val stdout: String,
     val stderr: String,
     val exitCode: Int,
+    /** Termux's internal error status: Activity.RESULT_OK (-1) means no error. */
     val errCode: Int,
     val errMsg: String?,
 ) {
-    val ok: Boolean get() = exitCode == 0 && errCode == 0
+    val ok: Boolean get() = exitCode == 0 && errCode == -1
 }
 
 sealed class TermuxException(message: String, cause: Throwable? = null) : Exception(message, cause) {
@@ -32,6 +33,8 @@ sealed class TermuxException(message: String, cause: Throwable? = null) : Except
     class RunCommandNotPermitted : TermuxException("com.termux.permission.RUN_COMMAND denied")
     class ResultTooLarge(val requestId: String, val bytes: Int) :
         TermuxException("Termux result exceeded 128 KB for $requestId ($bytes bytes)")
+    class InvalidResult(val requestId: String) :
+        TermuxException("Termux returned no result bundle for $requestId")
 }
 
 object TermuxTool {
@@ -45,8 +48,9 @@ object TermuxTool {
     private const val EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND"
     private const val EXTRA_SESSION = "com.termux.RUN_COMMAND_SESSION_ACTION"
     private const val EXTRA_PENDING = "com.termux.RUN_COMMAND_PENDING_INTENT"
-    private const val EXTRA_RESULT_BUNDLE = "com.termux.RUN_COMMAND_RESULT_BUNDLE"
 
+    // TermuxConstants.TERMUX_SERVICE.EXTRA_PLUGIN_RESULT_BUNDLE
+    private const val EXTRA_RESULT_BUNDLE = "result"
     const val EXTRA_REQUEST_ID = "app.hub.termux.REQUEST_ID"
     private const val MAX_RESULT_BYTES = 128 * 1024
 
@@ -60,7 +64,11 @@ object TermuxTool {
         false
     }
 
-    fun run(
+    /**
+     * Low-level bridge only. Do not expose arbitrary paths/arguments to UI or external intents.
+     * Callers must use fixed, reviewed command definitions and obtain user confirmation.
+     */
+    internal fun run(
         context: Context,
         path: String,
         args: List<String> = emptyList(),
@@ -134,14 +142,18 @@ object TermuxTool {
                 deferred.completeExceptionally(TermuxException.ResultTooLarge(requestId, size))
                 return
             }
-            val inner = extras.getBundle(EXTRA_RESULT_BUNDLE) ?: extras
+
+            // Termux wraps the callback payload in the outer "result" Bundle.
+            val result = extras.getBundle(EXTRA_RESULT_BUNDLE)
+                ?: throw TermuxException.InvalidResult(requestId)
+
             deferred.complete(
                 TermuxResult(
-                    stdout = inner.getString("stdout").orEmpty(),
-                    stderr = inner.getString("stderr").orEmpty(),
-                    exitCode = inner.getInt("exitCode", -1),
-                    errCode = inner.getInt("errCode", -1),
-                    errMsg = inner.getString("errmsg"),
+                    stdout = result.getString("stdout").orEmpty(),
+                    stderr = result.getString("stderr").orEmpty(),
+                    exitCode = result.getInt("exitCode", -1),
+                    errCode = result.getInt("err", Int.MIN_VALUE),
+                    errMsg = result.getString("errmsg"),
                 ),
             )
         } catch (e: Throwable) {
@@ -149,14 +161,14 @@ object TermuxTool {
         }
     }
 
-    private fun estimateBytes(b: Bundle): Int {
+    private fun estimateBytes(bundle: Bundle): Int {
         var total = 0
-        for (key in b.keySet()) {
+        for (key in bundle.keySet()) {
             total += key.length
-            when (val v = b.get(key)) {
-                is String -> total += v.length
-                is Bundle -> total += estimateBytes(v)
-                is Array<*> -> total += v.size * 8
+            when (val value = bundle.get(key)) {
+                is String -> total += value.length
+                is Bundle -> total += estimateBytes(value)
+                is Array<*> -> total += value.size * 8
             }
         }
         return total
