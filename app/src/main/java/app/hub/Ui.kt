@@ -3,10 +3,11 @@ package app.hub
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -28,10 +32,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -44,9 +51,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,40 +60,65 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
 
+private val HubBg = Color(0xFF0A1020)
+private val HubSurface = Color(0xFF141E31)
+private val HubSurface2 = Color(0xFF1B2940)
+private val HubMint = Color(0xFF8BE7C8)
+private val HubText = Color(0xFFF1F5F9)
+private val HubMuted = Color(0xFF9AAAC0)
+private val HubLine = Color(0xFF2B3A52)
+
 @Composable
 fun HubTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val scheme = if (Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    } else {
-        if (dark) darkColorScheme() else lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+    val colors = darkColorScheme(
+        primary = HubMint,
+        onPrimary = Color(0xFF08251D),
+        secondary = Color(0xFF9BB8FF),
+        onSecondary = Color(0xFF101D3A),
+        background = HubBg,
+        onBackground = HubText,
+        surface = HubSurface,
+        onSurface = HubText,
+        surfaceVariant = HubSurface2,
+        onSurfaceVariant = HubMuted,
+        outline = HubLine,
+        error = Color(0xFFFF8A8A),
+    )
+    MaterialTheme(colorScheme = colors, content = content)
 }
 
 @Composable
 fun StatusPanel() {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        if (Hub.busy > 0) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        if (Hub.progress.isNotBlank()) {
-            Text(
-                Hub.progress,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        for (line in Hub.log.takeLast(4)) {
-            Text(line, style = MaterialTheme.typography.bodySmall)
+    if (Hub.busy > 0 || Hub.progress.isNotBlank() || Hub.log.isNotEmpty()) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            colors = CardDefaults.cardColors(containerColor = HubSurface),
+            shape = RoundedCornerShape(18.dp),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(if (Hub.busy > 0) HubMint else HubMuted, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (Hub.busy > 0) "WORK IN PROGRESS" else "RECENT ACTIVITY",
+                        style = MaterialTheme.typography.labelSmall, color = HubMuted, letterSpacing = 1.sp)
+                    Spacer(Modifier.weight(1f))
+                    if (Hub.busy > 0) Text("${Hub.busy} active", color = HubMint, style = MaterialTheme.typography.labelSmall)
+                }
+                if (Hub.busy > 0) LinearProgressIndicator(Modifier.fillMaxWidth(), color = HubMint)
+                if (Hub.progress.isNotBlank()) Text(Hub.progress, color = HubText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Hub.log.takeLast(2).forEach { Text(it, color = HubMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
         }
     }
 }
@@ -103,112 +132,155 @@ fun MainScreen() {
     var viewing by remember { mutableStateOf<File?>(null) }
     var pendingDelete by remember { mutableStateOf<List<File>?>(null) }
     val folders = Folder.values()
-    val labels = listOf("Inbox", "AI", "Answers", "Downloads", "Settings")
+    val labels = listOf("Inbox", "AI Studio", "Answers", "Downloads", "Settings")
     val icons = listOf(Icons.Default.Email, Icons.Default.Build, Icons.Default.Check, Icons.Default.PlayArrow, Icons.Default.Settings)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isNotEmpty()) {
-            Hub.job(ctx, "Import") {
-                val results = uris.map { Store.importUri(ctx.applicationContext, it) }
-                val extracted = results.sumOf { it.derived.size }
-                val suffix = if (extracted > 0) " (extracted $extracted file(s) to AI/Extracted)" else ""
-                Hub.say("✓ Imported " + results.size + " item(s)" + suffix)
-                results.mapNotNull { it.note }.forEach { Hub.say("• " + it) }
-            }
+        if (uris.isNotEmpty()) Hub.job(ctx, "Import") {
+            val results = uris.map { Store.importUri(ctx.applicationContext, it) }
+            val extracted = results.sumOf { it.derived.size }
+            Hub.say("Imported ${results.size} item(s)" + if (extracted > 0) " · extracted $extracted file(s)" else "")
+            results.mapNotNull { it.note }.forEach { Hub.say(it) }
         }
     }
 
     val files = remember(tab, Hub.rev) {
         if (tab < folders.size) Store.list(folders[tab]) else emptyList()
     }
+    val totalItems = remember(Hub.rev) { Folder.values().sumOf { Store.list(it).size } }
+    val totalBytes = remember(Hub.rev) { Folder.values().sumOf { folder -> Store.list(folder).sumOf { it.length() } } }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Hub - " + labels[tab]) }) },
+        containerColor = HubBg,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("HUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = HubMint)
+                        Text(labels[tab], fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = HubText)
+                    }
+                },
+                actions = {
+                    if (tab == 0) IconButton(onClick = { picker.launch("*/*") }) {
+                        Icon(Icons.Default.Add, contentDescription = "Import files", tint = HubMint, modifier = Modifier.size(27.dp))
+                    }
+                },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = HubBg),
+            )
+        },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = HubSurface, contentColor = HubText) {
                 labels.forEachIndexed { i, label ->
                     NavigationBarItem(
                         selected = tab == i,
-                        onClick = {
-                            tab = i
-                            selected.clear()
-                        },
+                        onClick = { tab = i; selected.clear() },
                         icon = { Icon(icons[i], contentDescription = label) },
-                        label = { Text(label, maxLines = 1) },
+                        label = { Text(if (label == "AI Studio") "AI" else label, maxLines = 1) },
                     )
                 }
             }
         },
         floatingActionButton = {
-            if (tab == 0) {
-                FloatingActionButton(onClick = { picker.launch("*/*") }) {
-                    Icon(Icons.Default.Add, contentDescription = "Add files")
-                }
-            }
+            if (tab == 0) FloatingActionButton(
+                onClick = { picker.launch("*/*") },
+                containerColor = HubMint,
+                contentColor = Color(0xFF08251D),
+                shape = RoundedCornerShape(18.dp),
+            ) { Icon(Icons.Default.Add, contentDescription = "Add files") }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (tab >= folders.size) {
-                Column(Modifier.weight(1f)) { SettingsPane() }
+            if (tab == folders.size) {
+                SettingsPane()
             } else {
-                if (files.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        TextButton(onClick = {
-                            selected.clear()
-                            selected.addAll(files.map { it.absolutePath })
-                        }) { Text("All") }
-                        TextButton(onClick = { selected.clear() }) { Text("None") }
-                        if (selected.isNotEmpty()) {
-                            TextButton(onClick = {
-                                Hub.makeAiReady(ctx, selected.map { File(it) })
-                                selected.clear()
-                            }) { Text("AI-ready") }
-                            TextButton(onClick = {
-                                Hub.ask(ctx, selected.map { File(it) })
-                                selected.clear()
-                            }) { Text("Ask AI") }
-                            TextButton(onClick = { Hub.shareFiles(ctx, selected.map { File(it) }) }) { Text("Share") }
-                            TextButton(onClick = {
-                                Hub.saveToDevice(ctx, selected.map { File(it) })
-                                selected.clear()
-                            }) { Text("Save") }
-                            TextButton(onClick = {
-                                val targets = selected.map { File(it) }
-                                val originals = targets.filter { Store.isOriginal(it) }
-                                if (originals.isNotEmpty()) {
-                                    Hub.say(
-                                        "✘ Originals cannot be deleted: " +
-                                            originals.joinToString { it.name },
-                                    )
-                                } else if (targets.isNotEmpty()) {
-                                    pendingDelete = targets
+                if (tab == 0) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = HubSurface2), shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("YOUR PERSONAL WORKSPACE", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.4.sp)
+                                Text("Everything in one place.", color = HubText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                Text("Share files, links and notes to Hub. Your originals stay untouched.", color = HubMuted, style = MaterialTheme.typography.bodyMedium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    MetricPill("ITEMS", totalItems.toString())
+                                    MetricPill("STORAGE", formatSize(totalBytes))
                                 }
-                            }) { Text("Delete") }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Your inbox", color = HubText, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                                Text("${files.size} original item(s)", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = { picker.launch("*/*") }) { Text("Import", color = HubMint) }
+                        }
+                    }
+                } else {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(when (tab) {
+                            1 -> "Prepare, extract and organize content for AI."
+                            2 -> "Responses generated from your selected sources."
+                            else -> "Media and downloads saved by Hub."
+                        }, color = HubMuted, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Text("${files.size} item(s)", color = HubText, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (selected.isNotEmpty()) {
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        colors = CardDefaults.cardColors(containerColor = HubSurface2), shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("${selected.size} selected", color = HubMint, fontWeight = FontWeight.SemiBold)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { Hub.makeAiReady(ctx, selected.map { File(it) }) }) { Text("Prepare") }
+                                TextButton(onClick = { Hub.ask(ctx, selected.map { File(it) }) }) { Text("Ask AI") }
+                                TextButton(onClick = { Hub.shareFiles(ctx, selected.map { File(it) }) }) { Text("Share") }
+                                TextButton(onClick = { Hub.saveToDevice(ctx, selected.map { File(it) }) }) { Text("Export") }
+                                TextButton(onClick = {
+                                    val targets = selected.map { File(it) }
+                                    val originals = targets.filter { Store.isOriginal(it) }
+                                    if (originals.isNotEmpty()) Hub.say("Originals are protected from deletion")
+                                    else if (targets.isNotEmpty()) pendingDelete = targets
+                                }) { Text("Delete") }
+                                TextButton(onClick = { selected.clear() }) { Text("Clear") }
+                            }
                         }
                     }
                 }
+
                 if (files.isEmpty()) {
-                    Text(
-                        "Nothing here yet. Share a file or link to Hub from any app, or tap + in the Inbox tab.",
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-                LazyColumn(Modifier.weight(1f)) {
-                    items(files, key = { it.absolutePath }) { f ->
-                        FileRow(
-                            name = Store.rel(folders[tab], f),
-                            size = f.length(),
-                            checked = f.absolutePath in selected,
-                            onCheck = { c ->
-                                if (c) selected.add(f.absolutePath) else selected.remove(f.absolutePath)
-                            },
-                            onOpen = {
-                                if (Hub.isEditable(f)) viewing = f else Hub.open(ctx, f)
-                            },
-                        )
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(22.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(54.dp).background(HubSurface2, CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Add, contentDescription = null, tint = HubMint, modifier = Modifier.size(28.dp))
+                            }
+                            Text(if (tab == 0) "Your inbox is clear" else "Nothing here yet", color = HubText, fontWeight = FontWeight.SemiBold)
+                            Text(if (tab == 0) "Share something from another app or import a file to get started." else "Items will appear here when Hub creates or receives them.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                            if (tab == 0) TextButton(onClick = { picker.launch("*/*") }) { Text("Choose files", color = HubMint) }
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("FILES", color = HubMuted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.4.sp)
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    if (selected.size == files.size) selected.clear()
+                                    else { selected.clear(); selected.addAll(files.map { it.absolutePath }) }
+                                }) { Text(if (selected.size == files.size) "Deselect all" else "Select all", color = HubMint) }
+                            }
+                        }
+                        items(files, key = { it.absolutePath }) { f ->
+                            FileRow(
+                                name = Store.rel(folders[tab], f),
+                                size = f.length(),
+                                checked = f.absolutePath in selected,
+                                onCheck = { checked -> if (checked) selected.add(f.absolutePath) else selected.remove(f.absolutePath) },
+                                onOpen = { if (Hub.isEditable(f)) viewing = f else Hub.open(ctx, f) },
+                            )
+                        }
                     }
                 }
             }
@@ -216,53 +288,62 @@ fun MainScreen() {
         }
     }
 
-    val v = viewing
-    if (v != null) {
-        Dialog(
-            onDismissRequest = { viewing = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(Modifier.fillMaxSize()) {
-                Editor(v, onClose = { viewing = null })
-            }
+    viewing?.let { file ->
+        Dialog(onDismissRequest = { viewing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize(), color = HubBg) { Editor(file, onClose = { viewing = null }) }
         }
     }
 
-    val deleting = pendingDelete
-    if (deleting != null) {
+    pendingDelete?.let { deleting ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete derived files?") },
-            text = {
-                Text("${deleting.size} file(s) will be deleted. Originals are not affected.")
-            },
+            text = { Text("${deleting.size} file(s) will be deleted. Original Inbox files are protected.") },
             confirmButton = {
                 TextButton(onClick = {
-                    var deleted = 0
-                    for (f in deleting) if (f.delete()) deleted++
+                    val deleted = deleting.count { f -> !Store.isOriginal(f) && f.delete() }
                     selected.clear()
                     pendingDelete = null
-                    Hub.say("Deleted $deleted file(s)")
+                    Hub.say("Deleted $deleted derived file(s)")
                     Hub.bump()
-                }) { Text("Delete") }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
-            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
+            containerColor = HubSurface,
         )
     }
 }
 
 @Composable
+private fun MetricPill(label: String, value: String) {
+    Surface(color = HubSurface, shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(label, color = HubMuted, fontSize = 9.sp, letterSpacing = 1.sp)
+            Text(value, color = HubText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
 fun FileRow(name: String, size: Long, checked: Boolean, onCheck: (Boolean) -> Unit, onOpen: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = HubSurface),
+        shape = RoundedCornerShape(16.dp),
     ) {
-        Checkbox(checked = checked, onCheckedChange = onCheck)
-        Column(Modifier.weight(1f)) {
-            Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(formatSize(size), style = MaterialTheme.typography.bodySmall)
+        Row(
+            Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(40.dp).background(HubSurface2, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Text(name.substringAfterLast('.', "FILE").take(4).uppercase(), color = HubMint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(name, color = HubText, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(formatSize(size), color = HubMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            Checkbox(checked = checked, onCheckedChange = onCheck)
         }
     }
 }
@@ -270,53 +351,38 @@ fun FileRow(name: String, size: Long, checked: Boolean, onCheck: (Boolean) -> Un
 fun formatSize(b: Long): String = when {
     b < 1024 -> "$b B"
     b < 1024 * 1024 -> (b / 1024).toString() + " KB"
-    else -> (b / (1024 * 1024)).toString() + " MB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", b / (1024.0 * 1024.0))
 }
 
 @Composable
 fun Editor(f: File, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var file by remember(f) { mutableStateOf(f) }
-    var text by remember(file) {
-        mutableStateOf(try { file.readText() } catch (e: Exception) { "" })
-    }
+    var text by remember(file) { mutableStateOf(try { file.readText() } catch (e: Exception) { "" }) }
     val original = Store.isOriginal(file)
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+    Column(Modifier.fillMaxSize().background(HubBg).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(file.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!original) {
-                TextButton(onClick = {
-                    Store.writeTextAtomic(file, text)
-                    Hub.say("✓ Saved " + file.name)
-                    Hub.bump()
-                }) { Text("Save") }
-            }
-            TextButton(onClick = { Hub.copy(ctx, text) }) { Text("Copy") }
-            TextButton(onClick = onClose) { Text("Close") }
+            Text(file.name, color = HubText, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+            if (!original) TextButton(onClick = {
+                try { Store.writeTextAtomic(file, text); Hub.say("Saved " + file.name); Hub.bump() }
+                catch (e: Exception) { Hub.say("Save failed: " + (e.message ?: "unknown error")) }
+            }) { Text("Save", color = HubMint) }
+            TextButton(onClick = { Hub.copy(ctx, text) }) { Text("Copy", color = HubMint) }
+            TextButton(onClick = onClose) { Text("Close", color = HubMuted) }
         }
         if (original) {
-            Text(
-                "Original file - read-only. Editing creates a separate copy in AI/Prepared.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(vertical = 4.dp),
-            )
+            Text("Original file · read-only. Create a separate editable copy to make changes.", color = HubMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
             TextButton(onClick = {
                 try {
                     val copy = Store.derivedCopy(file)
                     file = copy
                     text = try { copy.readText() } catch (e: Exception) { "" }
-                    Hub.say("✓ Created editable copy: " + copy.name)
+                    Hub.say("Created editable copy: " + copy.name)
                     Hub.bump()
-                } catch (e: Throwable) {
-                    Hub.say("✘ Could not create copy: " + (e.message ?: e.javaClass.simpleName))
-                }
-            }) { Text("Create editable copy") }
+                } catch (e: Throwable) { Hub.say("Could not create copy: " + (e.message ?: e.javaClass.simpleName)) }
+            }) { Text("Create editable copy", color = HubMint) }
         }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.fillMaxSize(),
-        )
+        OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxSize(), label = { Text("Content") })
     }
 }
 
@@ -327,103 +393,73 @@ fun SettingsPane() {
     var model by remember { mutableStateOf(Prefs.model) }
     var prompt by remember { mutableStateOf(Prefs.prompt) }
     var auto by remember { mutableStateOf(Prefs.autoSend) }
-    Column(
-        Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        OutlinedTextField(
-            value = key,
-            onValueChange = {
-                key = it
-                Prefs.apiKey = it
-            },
-            label = { Text("OpenRouter API key") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = model,
-            onValueChange = {
-                model = it
-                Prefs.model = it
-            },
-            label = { Text("Model id (e.g. openrouter/auto)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = prompt,
-            onValueChange = {
-                prompt = it
-                Prefs.prompt = it
-            },
-            label = { Text("Default instruction sent with your files") },
-            minLines = 2,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(
-                checked = auto,
-                onCheckedChange = {
-                    auto = it
-                    Prefs.autoSend = it
-                },
-            )
-            Spacer(Modifier.width(12.dp))
-            Text("Auto-send shared files to AI")
-        }
-        Text(
-            "Off by default. When on, files you share are sent to OpenRouter immediately (about 200 KB of text at most).",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Button(onClick = {
-            Hub.job(ctx, "yt-dlp update") {
-                Hub.say("yt-dlp: " + Downloader.update(ctx.applicationContext))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("AI CONNECTION", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
+                Text("OpenRouter", color = HubText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("Your key stays in this app's private preferences. Nothing is sent until you start an AI action or enable auto-send.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = key, onValueChange = { key = it; Prefs.apiKey = it }, label = { Text("API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = model, onValueChange = { model = it; Prefs.model = it }, label = { Text("Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = prompt, onValueChange = { prompt = it; Prefs.prompt = it }, label = { Text("Default instruction") }, minLines = 3, modifier = Modifier.fillMaxWidth())
             }
-        }) { Text("Update yt-dlp (if downloads fail)") }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("AUTOMATION", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Auto-send shared files", color = HubText, fontWeight = FontWeight.Medium)
+                        Text("Sends imported content to your selected AI model automatically.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = auto, onCheckedChange = { auto = it; Prefs.autoSend = it })
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("DOWNLOAD ENGINE", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
+                Text("yt-dlp and FFmpeg", color = HubText, fontWeight = FontWeight.SemiBold)
+                Text("Update the downloader components if media downloads stop working.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { Hub.job(ctx, "yt-dlp update") { Hub.say("yt-dlp: " + Downloader.update(ctx.applicationContext)) } }) { Text("Update yt-dlp") }
+            }
+        }
     }
 }
 
 @Composable
 fun ShareScreen(url: String?, imported: List<File>, onOpen: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    Surface(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Hub", style = MaterialTheme.typography.headlineMedium)
+    Surface(Modifier.fillMaxSize(), color = HubBg) {
+        Column(Modifier.padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("HUB", color = HubMint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text("Quick actions", color = HubText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             if (url != null) {
-                Text(url, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Button(onClick = { Hub.link(ctx, url, LinkMode.VIDEO) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Download video (mp4, up to 1080p)")
-                }
-                Button(onClick = { Hub.link(ctx, url, LinkMode.AUDIO) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Download audio (mp3)")
-                }
-                Button(onClick = { Hub.link(ctx, url, LinkMode.ARTICLE) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Save article as Markdown")
-                }
-                Button(onClick = { Hub.link(ctx, url, LinkMode.SAVE) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Just save the link")
+                Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(url, color = HubMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Button(onClick = { Hub.link(ctx, url, LinkMode.VIDEO) }, modifier = Modifier.fillMaxWidth()) { Text("Download video · MP4") }
+                        Button(onClick = { Hub.link(ctx, url, LinkMode.AUDIO) }, modifier = Modifier.fillMaxWidth()) { Text("Download audio · MP3") }
+                        Button(onClick = { Hub.link(ctx, url, LinkMode.ARTICLE) }, modifier = Modifier.fillMaxWidth()) { Text("Save article as Markdown") }
+                        TextButton(onClick = { Hub.link(ctx, url, LinkMode.SAVE) }, modifier = Modifier.fillMaxWidth()) { Text("Save link only") }
+                    }
                 }
             } else if (imported.isNotEmpty()) {
-                for (f in imported) Text("• " + f.name)
-                Button(onClick = { Hub.ask(ctx, imported) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Ask AI now")
-                }
-                Button(onClick = { Hub.makeAiReady(ctx, imported) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Make AI-ready (Markdown)")
+                Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Saved to Inbox", color = HubMint, fontWeight = FontWeight.SemiBold)
+                        imported.forEach { Text("• " + it.name, color = HubText, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        Button(onClick = { Hub.ask(ctx, imported) }, modifier = Modifier.fillMaxWidth()) { Text("Ask AI now") }
+                        Button(onClick = { Hub.makeAiReady(ctx, imported) }, modifier = Modifier.fillMaxWidth()) { Text("Make AI-ready") }
+                    }
                 }
             } else {
-                Text("Saving...")
+                Text("Receiving shared content…", color = HubMuted)
             }
             StatusPanel()
-            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onOpen) { Text("Open Hub") }
-                TextButton(onClick = onClose) { Text("Close") }
+                TextButton(onClick = onOpen) { Text("Open Hub", color = HubMint) }
+                TextButton(onClick = onClose) { Text("Close", color = HubMuted) }
             }
         }
     }
