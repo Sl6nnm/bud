@@ -7,11 +7,16 @@ All app data lives under `filesDir/hub/` in four folders (`Store.Folder`):
 | Folder | Content |
 |---|---|
 | INBOX | Imported originals, never modified |
-| AI | Markdown copies produced by "Make AI-ready" |
+| AI/Prepared | Markdown bundles produced by "Make AI-ready" (one folder per operation) |
+| AI/Extracted | Derived files extracted from imported ZIP archives |
+| AI/Logs | Crash logs written by the app |
+| AI/links.txt | App-owned log of saved links |
 | ANSWERS | Model replies |
-| DOWNLOADS | Media and articles from links |
+| DOWNLOADS | Media from links |
 
-Names are made unique on import. Zip archives are extracted with zip-slip protection.
+Names are made unique on import. Originals are read-only in the editor; editing creates a
+derived copy under `AI/Prepared`. ZIP archives are retained in `INBOX` and extracted into
+`AI/Extracted` with path-traversal protection and entry/size/compression-ratio limits.
 
 ## Modules (`app/src/main/java/app/hub/`)
 
@@ -19,8 +24,11 @@ Names are made unique on import. Zip archives are extracted with zip-slip protec
 |---|---|
 | `HubApp.kt` | Application class. Initializes Prefs, Store, PDFBox and YoutubeDL/FFmpeg (background thread). |
 | `Prefs.kt` | API key, model, default prompt, auto-send flag (SharedPreferences). |
-| `Store.kt` | Folder layout, `importUri`, unique names, zip extraction, `saveNote`. |
-| `Convert.kt` | `toText` (pdf via PDFBox, docx, html via jsoup, md/txt/log/code), `bundle`, UTF-8-safe `chunk`, `htmlToMd`. |
+| `Store.kt` | Folder layout, `importUri`/`importStream`, unique names, original guard, `saveNote`. |
+| `Archive.kt` | Safe ZIP extraction with limits; never touches the source archive. |
+| `AtomicText.kt` | Atomic text replacement via a sibling `.part` file and rename. |
+| `HubPaths.kt` | Canonical path containment checks for original/derived classification. |
+| `Convert.kt` | `toText` (pdf via PDFBox, docx, html via jsoup, md/txt/log/code), isolated `bundle`, UTF-8-safe `chunk`, `htmlToMd`. |
 | `OpenRouter.kt` | Chat-completions call over `HttpURLConnection`. |
 | `Downloader.kt` | `media`, `update`, `article`, `saveLink`. |
 | `WorkService.kt` | Foreground service (dataSync) so long jobs survive leaving the app. Begin/end counters. |
@@ -30,13 +38,16 @@ Names are made unique on import. Zip archives are extracted with zip-slip protec
 
 ## Flows
 
-**Share**: share intent, `ShareActivity`, `Store.importUri` into INBOX, action screen.
+**Share**: share intent, `ShareActivity`, `Store.importUri` into INBOX, action screen. A ZIP
+archive stays in INBOX; its contents are extracted into `AI/Extracted`.
 
-**AI-ready**: file, `Convert.toText`, `Convert.bundle`/`chunk` (UTF-8-safe parts), written to AI as Markdown. Original untouched.
+**AI-ready**: file, `Convert.toText`, `Convert.bundle`/`chunk` (UTF-8-safe parts), written to a
+new `AI/Prepared/bundle_*` folder as Markdown. Original untouched; earlier bundles are not deleted.
 
 **Ask AI**: file, `toText` (capped at about 200 KB), plus prompt, `OpenRouter` call inside `WorkService`, reply saved to ANSWERS.
 
-**Link**: URL, `Downloader.media` (yt-dlp + ffmpeg) or `article` (jsoup to Markdown), saved to DOWNLOADS.
+**Link**: URL, `Downloader.media` (yt-dlp + ffmpeg) saved to DOWNLOADS, `article` (jsoup to
+Markdown) saved as a source file in INBOX, or a saved link appended to `AI/links.txt`.
 
 ## Android integration
 

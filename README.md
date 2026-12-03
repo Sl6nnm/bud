@@ -17,10 +17,11 @@ limit attachments, and downloads media from links (yt-dlp / SealPlus style).
 1. Share any file, several files, text or a link to **Hub** (pin it first in the share sheet).
 2. Pick an action:
    - **Ask AI now**: sends the converted text plus the default instruction to OpenRouter. The answer is saved under Answers.
-   - **Make AI-ready (Markdown)**: writes a Markdown copy (split into parts) under AI. The original stays in Inbox.
+   - **Make AI-ready (Markdown)**: writes a Markdown copy (split into parts) under AI/Prepared. The original stays in Inbox.
    - Do nothing: the item stays in Inbox.
+   - ZIP archives stay in Inbox; their contents are extracted as derived files under AI/Extracted.
 3. Links: choose video, audio or article. Results appear under Downloads.
-4. From any tab: open, edit, copy, share (FileProvider) or save to device (MediaStore Downloads).
+4. From any tab: open, copy, share (FileProvider) or save to device (MediaStore Downloads). Inbox originals are read-only; editing creates a separate copy under AI/Prepared. Derived files can be deleted after confirmation.
 5. Settings: OpenRouter key, model id (default `openrouter/auto`), default instruction, auto-send (off by default, about 200 KB cap), yt-dlp update.
 
 ## How it is built (workflow)
