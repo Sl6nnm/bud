@@ -104,7 +104,8 @@ fun StatusPanel() {
         Card(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             colors = CardDefaults.cardColors(containerColor = HubSurface),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, HubLine),
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -210,18 +211,22 @@ fun MainScreen() {
                 } else {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text(when (tab) {
-                            1 -> "Prepare, extract and organize content for AI."
-                            2 -> "Responses generated from your selected sources."
-                            else -> "Media and downloads saved by Hub."
+                            1 -> "Select source files to prepare a clean bundle or send a deliberate AI request."
+                            2 -> "Your saved model responses. Open an answer to read or copy it."
+                            else -> "Media and files saved from links. Select an item to share or export it."
                         }, color = HubMuted, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
-                        Text("${files.size} item(s)", color = HubText, fontWeight = FontWeight.SemiBold)
+                        Text(when (tab) {
+                            1 -> "SOURCE MATERIAL · ${files.size}"
+                            2 -> "SAVED RESPONSES · ${files.size}"
+                            else -> "SAVED DOWNLOADS · ${files.size}"
+                        }, color = HubText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, letterSpacing = 0.5.sp)
                     }
                 }
 
                 if (selected.isNotEmpty()) {
                     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                        colors = CardDefaults.cardColors(containerColor = HubSurface2), shape = RoundedCornerShape(16.dp)) {
+                        colors = CardDefaults.cardColors(containerColor = HubSurface2), shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
                         Column(Modifier.padding(10.dp)) {
                             Text("${selected.size} selected", color = HubMint, fontWeight = FontWeight.SemiBold)
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -243,21 +248,32 @@ fun MainScreen() {
 
                 if (files.isEmpty()) {
                     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(22.dp)) {
+                        colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.size(54.dp).background(HubSurface2, CircleShape), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Default.Add, contentDescription = null, tint = HubMint, modifier = Modifier.size(28.dp))
                             }
-                            Text(if (tab == 0) "Your inbox is clear" else "Nothing here yet", color = HubText, fontWeight = FontWeight.SemiBold)
-                            Text(if (tab == 0) "Share something from another app or import a file to get started." else "Items will appear here when Hub creates or receives them.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                            Text(when (tab) {
+                                0 -> "Your inbox is clear"
+                                1 -> "No source material yet"
+                                2 -> "No saved answers yet"
+                                else -> "No downloads yet"
+                            }, color = HubText, fontWeight = FontWeight.SemiBold)
+                            Text(when (tab) {
+                                0 -> "Share something from another app or import a file to get started."
+                                1 -> "Import a source in Inbox, then prepare it or ask AI when you choose."
+                                2 -> "AI responses will appear here after a request completes."
+                                else -> "Downloads from shared links will appear here when saved."
+                            }, color = HubMuted, style = MaterialTheme.typography.bodySmall)
                             if (tab == 0) TextButton(onClick = { picker.launch("*/*") }) { Text("Choose files", color = HubMint) }
+                            else if (tab == 1) TextButton(onClick = { tab = 0 }) { Text("Open Inbox", color = HubMint) }
                         }
                     }
                 } else {
                     LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         item {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("FILES", color = HubMuted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.4.sp)
+                                Text(when (tab) { 0 -> "INBOX"; 1 -> "SOURCES"; 2 -> "ANSWERS"; else -> "DOWNLOADS" }, color = HubMuted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.4.sp)
                                 Spacer(Modifier.weight(1f))
                                 TextButton(onClick = {
                                     if (selected.size == files.size) selected.clear()
@@ -388,7 +404,7 @@ fun SettingsPane() {
     var prompt by remember { mutableStateOf(Prefs.prompt) }
     var auto by remember { mutableStateOf(Prefs.autoSend) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(20.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("AI CONNECTION", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
                 Text("OpenRouter", color = HubText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -429,7 +445,7 @@ fun ShareScreen(url: String?, imported: List<File>, onOpen: () -> Unit, onClose:
             Text("HUB", color = HubMint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Text("Quick actions", color = HubText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             if (url != null) {
-                Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(18.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(url, color = HubMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Button(onClick = { Hub.link(ctx, url, LinkMode.VIDEO) }, modifier = Modifier.fillMaxWidth()) { Text("Download video · MP4") }
