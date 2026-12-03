@@ -50,7 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,21 +71,21 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
 
-private val HubBg = Color(0xFF0A1020)
-private val HubSurface = Color(0xFF141E31)
-private val HubSurface2 = Color(0xFF1B2940)
-private val HubMint = Color(0xFF8BE7C8)
-private val HubText = Color(0xFFF1F5F9)
-private val HubMuted = Color(0xFF9AAAC0)
-private val HubLine = Color(0xFF2B3A52)
+private val HubBg = Color(0xFFF7F8F5)
+private val HubSurface = Color(0xFFFFFFFF)
+private val HubSurface2 = Color(0xFFE9EEE9)
+private val HubMint = Color(0xFF1F5D52)
+private val HubText = Color(0xFF17201B)
+private val HubMuted = Color(0xFF53635A)
+private val HubLine = Color(0xFFD8E0DA)
 
 @Composable
 fun HubTheme(content: @Composable () -> Unit) {
-    val colors = darkColorScheme(
+    val colors = lightColorScheme(
         primary = HubMint,
-        onPrimary = Color(0xFF08251D),
-        secondary = Color(0xFF9BB8FF),
-        onSecondary = Color(0xFF101D3A),
+        onPrimary = Color(0xFFFFFFFF),
+        secondary = Color(0xFF426B8A),
+        onSecondary = Color(0xFFFFFFFF),
         background = HubBg,
         onBackground = HubText,
         surface = HubSurface,
@@ -93,7 +93,7 @@ fun HubTheme(content: @Composable () -> Unit) {
         surfaceVariant = HubSurface2,
         onSurfaceVariant = HubMuted,
         outline = HubLine,
-        error = Color(0xFFFF8A8A),
+        error = Color(0xFFB3261E),
     )
     MaterialTheme(colorScheme = colors, content = content)
 }
@@ -156,7 +156,7 @@ fun MainScreen() {
             TopAppBar(
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text("HUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = HubMint)
+                        Text("PHONE HUB", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp, color = HubMint)
                         Text(labels[tab], fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = HubText)
                     }
                 },
@@ -180,14 +180,7 @@ fun MainScreen() {
                 }
             }
         },
-        floatingActionButton = {
-            if (tab == 0) FloatingActionButton(
-                onClick = { picker.launch("*/*") },
-                containerColor = HubMint,
-                contentColor = Color(0xFF08251D),
-                shape = RoundedCornerShape(18.dp),
-            ) { Icon(Icons.Default.Add, contentDescription = "Add files") }
-        },
+        
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (tab == folders.size) {
@@ -195,11 +188,11 @@ fun MainScreen() {
             } else {
                 if (tab == 0) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Card(colors = CardDefaults.cardColors(containerColor = HubSurface2), shape = RoundedCornerShape(24.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("YOUR PERSONAL WORKSPACE", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.4.sp)
-                                Text("Everything in one place.", color = HubText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text("Share files, links and notes to Hub. Your originals stay untouched.", color = HubMuted, style = MaterialTheme.typography.bodyMedium)
+                        Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("PERSONAL WORKSPACE", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.2.sp)
+                                Text("Your files, in one place.", color = HubText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                Text("Import and organize content. Original files remain unchanged.", color = HubMuted, style = MaterialTheme.typography.bodyMedium)
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     MetricPill("ITEMS", totalItems.toString())
                                     MetricPill("STORAGE", formatSize(totalBytes))
@@ -208,7 +201,7 @@ fun MainScreen() {
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Your inbox", color = HubText, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                                Text("Inbox", color = HubText, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                                 Text("${files.size} original item(s)", color = HubMuted, style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { picker.launch("*/*") }) { Text("Import", color = HubMint) }
@@ -329,7 +322,8 @@ fun FileRow(name: String, size: Long, checked: Boolean, onCheck: (Boolean) -> Un
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = HubSurface),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, HubLine),
     ) {
         Row(
             Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 12.dp, vertical = 10.dp),
