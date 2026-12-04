@@ -54,10 +54,8 @@ object Hub {
 
     fun stamp(): String = SimpleDateFormat("HHmmss", Locale.US).format(Date())
 
-    /** Runs [block] on a background thread inside a foreground service. Errors are shown in the status panel. */
+    /** Runs [block] on a background IO worker. Errors are shown in the status panel. */
     fun job(ctx: Context, title: String, block: () -> Unit) {
-        val app = ctx.applicationContext
-        WorkService.begin(app)
         main.post { busy = busy + 1 }
         scope.launch {
             try {
@@ -69,7 +67,6 @@ object Hub {
                     busy = busy - 1
                     progress = ""
                 }
-                WorkService.end(app)
                 bump()
             }
         }

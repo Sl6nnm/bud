@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,9 +133,8 @@ fun MainScreen() {
     val selected = remember { mutableStateListOf<String>() }
     var viewing by remember { mutableStateOf<File?>(null) }
     var pendingDelete by remember { mutableStateOf<List<File>?>(null) }
-    val folders = Folder.values()
-    val labels = listOf("Inbox", "AI Studio", "Answers", "Downloads", "Settings")
-    val icons = listOf(Icons.Default.Email, Icons.Default.Build, Icons.Default.Check, Icons.Default.PlayArrow, Icons.Default.Settings)
+    var downloadUrl by remember { mutableStateOf("") }
+    var downloadMode by remember { mutableStateOf(LinkMode.VIDEO) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) Hub.job(ctx, "Import") {
@@ -145,11 +145,17 @@ fun MainScreen() {
         }
     }
 
-    val files = remember(tab, Hub.rev) {
-        if (tab < folders.size) Store.list(folders[tab]) else emptyList()
+    val inboxFiles = remember(Hub.rev) { Store.list(Folder.INBOX) }
+    val downloadFiles = remember(Hub.rev) { Store.list(Folder.DOWNLOADS) }
+    val outputFiles = remember(Hub.rev) {
+        Store.list(Folder.AI).map { it to ("AI/" + Store.rel(Folder.AI, it)) } +
+            Store.list(Folder.ANSWERS).map { it to ("Answers/" + Store.rel(Folder.ANSWERS, it)) }
     }
     val totalItems = remember(Hub.rev) { Folder.values().sumOf { Store.list(it).size } }
     val totalBytes = remember(Hub.rev) { Folder.values().sumOf { folder -> Store.list(folder).sumOf { it.length() } } }
+    val labels = listOf("Inbox", "AI", "Downloads", "Settings")
+    val icons = listOf(Icons.Default.Email, Icons.Default.Build, Icons.Default.PlayArrow, Icons.Default.Settings)
+    val visibleFiles = when (tab) { 0, 1 -> inboxFiles; 2 -> downloadFiles; else -> emptyList() }
 
     Scaffold(
         containerColor = HubBg,
@@ -176,18 +182,15 @@ fun MainScreen() {
                         selected = tab == i,
                         onClick = { tab = i; selected.clear() },
                         icon = { Icon(icons[i], contentDescription = label) },
-                        label = { Text(if (label == "AI Studio") "AI" else label, maxLines = 1) },
+                        label = { Text(label, maxLines = 1, softWrap = false) },
                     )
                 }
             }
         },
-        
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (tab == folders.size) {
-                SettingsPane()
-            } else {
-                if (tab == 0) {
+            when (tab) {
+                0 -> {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -203,98 +206,71 @@ fun MainScreen() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Inbox", color = HubText, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                                Text("${files.size} original item(s)", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                                Text("${inboxFiles.size} original item(s)", color = HubMuted, style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { picker.launch("*/*") }) { Text("Import", color = HubMint) }
                         }
                     }
-                } else {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Text(when (tab) {
-                            1 -> "Select source files to prepare a clean bundle or send a deliberate AI request."
-                            2 -> "Your saved model responses. Open an answer to read or copy it."
-                            else -> "Media and files saved from links. Select an item to share or export it."
-                        }, color = HubMuted, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-                        Text(when (tab) {
-                            1 -> "SOURCE MATERIAL · ${files.size}"
-                            2 -> "SAVED RESPONSES · ${files.size}"
-                            else -> "SAVED DOWNLOADS · ${files.size}"
-                        }, color = HubText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, letterSpacing = 0.5.sp)
-                    }
+                    if (inboxFiles.isEmpty()) EmptyState("Your inbox is clear", "Share something from another app or import a file to get started.")
+                    else FileList(inboxFiles, Folder.INBOX, selected, selectable = false, onViewing = { viewing = it })
                 }
-
-                if (selected.isNotEmpty()) {
-                    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                        colors = CardDefaults.cardColors(containerColor = HubSurface2), shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text("${selected.size} selected", color = HubMint, fontWeight = FontWeight.SemiBold)
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { Hub.makeAiReady(ctx, selected.map { File(it) }) }) { Text("Prepare") }
-                                TextButton(onClick = { Hub.ask(ctx, selected.map { File(it) }) }) { Text("Ask AI") }
-                                TextButton(onClick = { Hub.shareFiles(ctx, selected.map { File(it) }) }) { Text("Share") }
-                                TextButton(onClick = { Hub.saveToDevice(ctx, selected.map { File(it) }) }) { Text("Export") }
-                                TextButton(onClick = {
-                                    val targets = selected.map { File(it) }
-                                    val originals = targets.filter { Store.isOriginal(it) }
-                                    if (originals.isNotEmpty()) Hub.say("Originals are protected from deletion")
-                                    else if (targets.isNotEmpty()) pendingDelete = targets
-                                }) { Text("Delete") }
-                                TextButton(onClick = { selected.clear() }) { Text("Clear") }
+                1 -> {
+                    Column(Modifier.weight(1f)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Prepare compact, clean context from your files. Preview the result, then optionally send it to an AI model.", color = HubMuted, style = MaterialTheme.typography.bodyMedium)
+                            Text("SOURCE FILES · ${inboxFiles.size}", color = HubText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, letterSpacing = 0.5.sp)
+                        }
+                        if (inboxFiles.isEmpty()) EmptyState("No source files yet", "Import files into Inbox. Select them here to create a token-efficient bundle.")
+                        else FileList(inboxFiles, Folder.INBOX, selected, selectable = true, onViewing = { viewing = it })
+                        if (selected.isNotEmpty()) {
+                            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = HubSurface2), shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text("${selected.size} source file(s) selected", color = HubMint, fontWeight = FontWeight.SemiBold)
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(onClick = { Hub.makeAiReady(ctx, selected.map { File(it) }) }) { Text("Prepare compact bundle") }
+                                        TextButton(onClick = { Hub.ask(ctx, selected.map { File(it) }) }) { Text("Prepare + ask AI") }
+                                        TextButton(onClick = { selected.clear() }) { Text("Clear") }
+                                    }
+                                }
+                            }
+                        }
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Text("PREPARED FILES & ANSWERS · ${outputFiles.size}", color = HubText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, letterSpacing = 0.5.sp)
+                            Text("Both outputs stay here. Open a prepared bundle to review or copy it; open an answer to read the response.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (outputFiles.isEmpty()) {
+                            Text("Nothing prepared yet", color = HubMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        } else {
+                            LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                items(outputFiles, key = { it.first.absolutePath }) { (f, display) ->
+                                    FileRow(display, f.length(), false, {}, onOpen = { if (Hub.isEditable(f)) viewing = f else Hub.open(ctx, f) }, showCheck = false)
+                                }
                             }
                         }
                     }
                 }
-
-                if (files.isEmpty()) {
-                    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
-                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.size(54.dp).background(HubSurface2, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Add, contentDescription = null, tint = HubMint, modifier = Modifier.size(28.dp))
-                            }
-                            Text(when (tab) {
-                                0 -> "Your inbox is clear"
-                                1 -> "No source material yet"
-                                2 -> "No saved answers yet"
-                                else -> "No downloads yet"
-                            }, color = HubText, fontWeight = FontWeight.SemiBold)
-                            Text(when (tab) {
-                                0 -> "Share something from another app or import a file to get started."
-                                1 -> "Import a source in Inbox, then prepare it or ask AI when you choose."
-                                2 -> "AI responses will appear here after a request completes."
-                                else -> "Downloads from shared links will appear here when saved."
-                            }, color = HubMuted, style = MaterialTheme.typography.bodySmall)
-                            if (tab == 0) TextButton(onClick = { picker.launch("*/*") }) { Text("Choose files", color = HubMint) }
-                            else if (tab == 1) TextButton(onClick = { tab = 0 }) { Text("Open Inbox", color = HubMint) }
-                        }
-                    }
-                } else {
-                    LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        item {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(when (tab) { 0 -> "INBOX"; 1 -> "SOURCES"; 2 -> "ANSWERS"; else -> "DOWNLOADS" }, color = HubMuted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.4.sp)
-                                Spacer(Modifier.weight(1f))
-                                TextButton(onClick = {
-                                    if (selected.size == files.size) selected.clear()
-                                    else { selected.clear(); selected.addAll(files.map { it.absolutePath }) }
-                                }) { Text(if (selected.size == files.size) "Deselect all" else "Select all", color = HubMint) }
-                            }
-                        }
-                        items(files, key = { it.absolutePath }) { f ->
-                            FileRow(
-                                name = Store.rel(folders[tab], f),
-                                size = f.length(),
-                                checked = f.absolutePath in selected,
-                                onCheck = { checked -> if (checked) selected.add(f.absolutePath) else selected.remove(f.absolutePath) },
-                                onOpen = { if (Hub.isEditable(f)) viewing = f else Hub.open(ctx, f) },
-                            )
-                        }
-                    }
-                }
+                2 -> DownloadsPane(
+                    files = downloadFiles,
+                    url = downloadUrl,
+                    onUrlChange = { downloadUrl = it },
+                    mode = downloadMode,
+                    onModeChange = { downloadMode = it },
+                    onDownload = {
+                        val value = downloadUrl.trim()
+                        if (!value.startsWith("https://") && !value.startsWith("http://")) Hub.say("Enter a valid http(s) URL")
+                        else Hub.link(ctx, value, downloadMode)
+                    },
+                    onViewing = { viewing = it },
+                )
+                else -> SettingsPane()
             }
             StatusPanel()
         }
+    }
+
+    if (selected.isNotEmpty() && tab == 0) {
+        // Inbox selection is intentionally limited to safe, non-destructive actions in this tab.
+        // AI preparation and optional model submission live together in the AI workspace.
     }
 
     viewing?.let { file ->
@@ -311,15 +287,57 @@ fun MainScreen() {
             confirmButton = {
                 TextButton(onClick = {
                     val deleted = deleting.count { f -> !Store.isOriginal(f) && f.delete() }
-                    selected.clear()
-                    pendingDelete = null
-                    Hub.say("Deleted $deleted derived file(s)")
-                    Hub.bump()
+                    selected.clear(); pendingDelete = null
+                    Hub.say("Deleted $deleted derived file(s)"); Hub.bump()
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
             containerColor = HubSurface,
         )
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, message: String) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = HubText, fontWeight = FontWeight.SemiBold)
+            Text(message, color = HubMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.FileList(files: List<File>, folder: Folder, selected: MutableList<String>, selectable: Boolean, onViewing: (File) -> Unit) {
+    LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        items(files, key = { it.absolutePath }) { f ->
+            FileRow(Store.rel(folder, f), f.length(), f.absolutePath in selected,
+                onCheck = { checked -> if (selectable) { if (checked) { if (f.absolutePath !in selected) selected.add(f.absolutePath) } else selected.remove(f.absolutePath) } },
+                onOpen = { onViewing(f) }, showCheck = selectable)
+        }
+    }
+}
+
+@Composable
+private fun DownloadsPane(files: List<File>, url: String, onUrlChange: (String) -> Unit, mode: LinkMode, onModeChange: (LinkMode) -> Unit, onDownload: () -> Unit, onViewing: (File) -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Paste a media URL to download with yt-dlp, or extract a readable article.", color = HubMuted, style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(value = url, onValueChange = onUrlChange, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Video or article URL") }, placeholder = { Text("https://…") })
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { onModeChange(LinkMode.VIDEO) }) { Text(if (mode == LinkMode.VIDEO) "✓ Video" else "Video") }
+                TextButton(onClick = { onModeChange(LinkMode.AUDIO) }) { Text(if (mode == LinkMode.AUDIO) "✓ Audio" else "Audio") }
+                TextButton(onClick = { onModeChange(LinkMode.ARTICLE) }) { Text(if (mode == LinkMode.ARTICLE) "✓ Article" else "Article") }
+            }
+            Button(onClick = onDownload, enabled = url.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text(when (mode) { LinkMode.VIDEO -> "Download video"; LinkMode.AUDIO -> "Download audio"; else -> "Extract article" })
+            }
+            Text("SAVED DOWNLOADS · ${files.size}", color = HubText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+        }
+        if (files.isEmpty()) EmptyState("No downloads yet", "Downloads from the URL field will appear here.")
+        else LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(files, key = { it.absolutePath }) { f -> FileRow(Store.rel(Folder.DOWNLOADS, f), f.length(), false, {}, onOpen = { onViewing(f) }, showCheck = false) }
+        }
     }
 }
 
@@ -334,7 +352,7 @@ private fun MetricPill(label: String, value: String) {
 }
 
 @Composable
-fun FileRow(name: String, size: Long, checked: Boolean, onCheck: (Boolean) -> Unit, onOpen: () -> Unit) {
+fun FileRow(name: String, size: Long, checked: Boolean, onCheck: (Boolean) -> Unit, onOpen: () -> Unit, showCheck: Boolean = true) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = HubSurface),
@@ -353,7 +371,7 @@ fun FileRow(name: String, size: Long, checked: Boolean, onCheck: (Boolean) -> Un
                 Text(name, color = HubText, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(formatSize(size), color = HubMuted, style = MaterialTheme.typography.bodySmall)
             }
-            Checkbox(checked = checked, onCheckedChange = onCheck)
+            if (showCheck) Checkbox(checked = checked, onCheckedChange = onCheck)
         }
     }
 }
