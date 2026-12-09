@@ -89,6 +89,7 @@ object Store {
      * contents are extracted as derived files into AI/Extracted. The archive is never deleted.
      */
     fun importUri(ctx: Context, uri: Uri): ImportResult {
+        require(uri.scheme == "content") { "Unsupported import URI scheme" }
         val name = displayName(ctx, uri)
         val input = ctx.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("Cannot open $name")
@@ -96,14 +97,30 @@ object Store {
     }
 
     /** Testable import path: copies [input] and optionally extracts a ZIP into derived storage. */
-    fun importStream(name: String, input: InputStream): ImportResult {
+    fun importStream(name: String, input: InputStream, maxBytes: Long = 100L * 1024 * 1024): ImportResult {
+        require(maxBytes >= 0) { "Invalid import limit" }
         val cleaned = name.replace(Regex("[\\\\/\\u0000-\\u001F]"), "_").trim()
         val safeName = if (cleaned.isBlank() || cleaned == "." || cleaned == "..") "file" else cleaned
         val inbox = dir(Folder.INBOX)
         val desired = unique(inbox, safeName)
         val tmp = File(inbox, "." + desired.name + "." + System.nanoTime() + ".part")
         val original = try {
-            input.use { src -> tmp.outputStream().use { dst -> src.copyTo(dst) } }
+            input.use { src ->
+                tmp.outputStream().use { dst ->
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val count = src.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) throw IOException("Import stream stalled")
+                        if (count.toLong() > maxBytes - total) {
+                            throw IOException("Import exceeds size limit")
+                        }
+                        dst.write(buffer, 0, count)
+                        total += count
+                    }
+                }
+            }
             moveNew(tmp, desired)
         } catch (e: Throwable) {
             tmp.delete()

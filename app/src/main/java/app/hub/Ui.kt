@@ -420,28 +420,15 @@ fun SettingsPane() {
     var key by remember { mutableStateOf(Prefs.apiKey) }
     var model by remember { mutableStateOf(Prefs.model) }
     var prompt by remember { mutableStateOf(Prefs.prompt) }
-    var auto by remember { mutableStateOf(Prefs.autoSend) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, HubLine)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("AI CONNECTION", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
                 Text("OpenRouter", color = HubText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text("Your key stays in this app's private preferences. Nothing is sent until you start an AI action or enable auto-send.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
+                Text("Your key stays in this app's private preferences. Shared content stays local until you explicitly choose an AI action.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(value = key, onValueChange = { key = it; Prefs.apiKey = it }, label = { Text("API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = model, onValueChange = { model = it; Prefs.model = it }, label = { Text("Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = prompt, onValueChange = { prompt = it; Prefs.prompt = it }, label = { Text("Default instruction") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("AUTOMATION", color = HubMint, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.3.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Auto-send shared files", color = HubText, fontWeight = FontWeight.Medium)
-                        Text("Sends imported content to your selected AI model automatically.", color = HubMuted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(checked = auto, onCheckedChange = { auto = it; Prefs.autoSend = it })
-                }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = HubSurface), shape = RoundedCornerShape(20.dp)) {

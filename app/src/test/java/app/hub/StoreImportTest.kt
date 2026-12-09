@@ -113,6 +113,21 @@ class StoreImportTest {
         assertNull(result.note)
     }
 
+    @Test
+    fun importAtLimitSucceeds() {
+        val result = Store.importStream("bounded.txt", byteArrayOf(1, 2, 3).inputStream(), 3)
+        assertEquals(3L, result.original.length())
+    }
+
+    @Test
+    fun oversizedImportLeavesNoPartialFile() {
+        val error = runCatching {
+            Store.importStream("oversized.txt", byteArrayOf(1, 2, 3, 4).inputStream(), 3)
+        }.exceptionOrNull()
+        assertTrue(error is java.io.IOException)
+        assertTrue(Store.dir(Folder.INBOX).listFiles()!!.isEmpty())
+    }
+
     private fun zipBytes(vararg entries: Pair<String, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { out ->

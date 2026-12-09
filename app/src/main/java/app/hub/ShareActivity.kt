@@ -43,6 +43,10 @@ class ShareActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) {
+            Hub.say("Unsupported share action")
+            return
+        }
         val uris = ArrayList<Uri>()
         if (intent.action == Intent.ACTION_SEND) {
             val u = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
@@ -51,7 +55,15 @@ class ShareActivity : ComponentActivity() {
             val list = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             if (list != null) uris.addAll(list)
         }
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (uris.size > 20 || uris.any { it.scheme != "content" }) {
+            Hub.say("Share rejected: unsupported URI or more than 20 files")
+            return
+        }
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        if (text != null && text.length > 1_000_000) {
+            Hub.say("Shared text exceeds size limit")
+            return
+        }
         val app = applicationContext
 
         if (uris.isNotEmpty()) {
@@ -64,7 +76,6 @@ class ShareActivity : ComponentActivity() {
                 val suffix = if (extracted > 0) " (extracted $extracted file(s) to AI/Extracted)" else ""
                 Hub.say("✓ Saved " + files.size + " item(s) to Inbox" + suffix)
                 results.mapNotNull { it.note }.forEach { Hub.say("• " + it) }
-                if (Prefs.autoSend) Hub.doAsk(app, files)
             }
         } else if (text != null && text.isNotBlank()) {
             val m = Regex("https?://[^\\s\"<>]+").find(text)
@@ -75,7 +86,6 @@ class ShareActivity : ComponentActivity() {
                     val f = Store.saveNote(text, Hub.stamp())
                     imported = listOf(f)
                     Hub.say("✓ Saved note to Inbox")
-                    if (Prefs.autoSend) Hub.doAsk(app, listOf(f))
                 }
             }
         }
