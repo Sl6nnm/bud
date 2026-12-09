@@ -3,6 +3,12 @@ on:
   push:
     branches: [hub-app]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish the debug APK as hub-app-latest'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,7 +40,7 @@ jobs:
           name: hub-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Publish release hub-app-latest
-        if: github.ref == 'refs/heads/hub-app'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/hub-app' && inputs.publish_release == true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
