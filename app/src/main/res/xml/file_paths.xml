@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <files-path name="hub" path="." />
+    <files-path name="inbox" path="hub/Inbox/" />
+    <files-path name="ai" path="hub/AI/" />
+    <files-path name="answers" path="hub/Answers/" />
+    <files-path name="downloads" path="hub/Downloads/" />
 </paths>

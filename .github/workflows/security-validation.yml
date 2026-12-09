@@ -1,0 +1,29 @@
+name: Security remediation validation
+on:
+  push:
+    branches: [security/remediation-20261209]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        with:
+          gradle-version: '8.9'
+      - name: Unit tests
+        run: gradle --no-daemon --stacktrace testDebugUnitTest
+      - name: Android lint
+        run: gradle --no-daemon --stacktrace lintDebug
+      - name: Debug assembly
+        run: gradle --no-daemon --stacktrace assembleDebug

@@ -28,12 +28,5 @@ object Prefs {
             sp.edit().putString("prompt", v).apply()
         }
 
-    /** When true, files shared to Hub are sent to the AI automatically. Default: off. */
-    var autoSend: Boolean
-        get() = sp.getBoolean("auto", false)
-        set(v) {
-            sp.edit().putBoolean("auto", v).apply()
-        }
-
     const val DEFAULT_PROMPT = "Summarize the key points, then list action items and open questions."
 }
